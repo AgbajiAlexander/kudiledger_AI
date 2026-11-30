@@ -16,6 +16,7 @@ class State(str, Enum):
     DETAILS = "awaiting_details"
     CUSTOMER = "awaiting_customer_selection"
     CONFIRMATION = "awaiting_confirmation"
+    RESERVED = "confirmation_reserved"
     CONFIRMED = "confirmed"
     CANCELLED = "cancelled"
     REJECTED = "rejected"
@@ -26,6 +27,7 @@ class State(str, Enum):
 class DispatchOutcome(Enum):
     ACKNOWLEDGED = "synthetic_acknowledged"
     UNKNOWN = "unknown"
+    REJECTED = "rejected_before_dispatch"
 
 
 class MessageConflict(ValueError):
@@ -77,6 +79,12 @@ def _hash(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def _validate_envelope(envelope):
+    if (not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", envelope.message_id)
+            or len(envelope.text) > 500 or envelope.received_at.utcoffset() is None):
+        raise ValueError("Invalid synthetic envelope")
+
+
 def _money(kobo):
     whole, cents = divmod(kobo, 100)
     return f"₦{whole:,}" + (f".{cents:02d}" if cents else "")
@@ -104,9 +112,7 @@ class ConversationEngine:
     def receive(self, credential, envelope):
         if self._routes.get(credential) != envelope.route or type(envelope.route) is not Route:
             raise PermissionError("Conversation access denied")
-        if (not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", envelope.message_id)
-                or len(envelope.text) > 500 or envelope.received_at.utcoffset() is None):
-            raise ValueError("Invalid synthetic envelope")
+        _validate_envelope(envelope)
         digest = _hash([asdict(envelope.route), envelope.text])
         with self._lock:
             previous = self._messages.get(envelope.message_id)
@@ -143,17 +149,7 @@ class ConversationEngine:
                 return Reply(State.REJECTED, "That confirmation predates this draft.")
             if command != "confirm " + current.commitment and (command != "yes" or route in self._requires_token):
                 return Reply(State.CONFIRMATION, "Use confirm " + current.commitment + " for this draft.", current)
-            # Reserve the outcome before calling the no-write synthetic sink.
-            confirmed = replace(current, state=State.CONFIRMED, updated_at=now)
-            self._drafts[route] = replace(confirmed, state=State.UNKNOWN)
-            try:
-                acknowledged = self._dispatch(confirmed) is DispatchOutcome.ACKNOWLEDGED
-            except Exception:
-                acknowledged = False
-            if acknowledged:
-                self._drafts[route] = confirmed
-                return Reply(State.CONFIRMED, "Draft confirmed for the synthetic rehearsal.", confirmed)
-            return Reply(State.UNKNOWN, "The outcome is uncertain. Check it before trying again.", self._drafts[route])
+            return self._confirm(current, now)
         reference = re.fullmatch(r"reference ([A-Za-z0-9_-]{1,60})", text, re.I)
         selection = re.fullmatch(r"choose ([A-Za-z0-9_-]{1,100})", text, re.I)
         if reference or selection:
@@ -188,6 +184,19 @@ class ConversationEngine:
                 self._drafts[route] = replace(current, state=State.REJECTED, updated_at=now)
             return Reply(State.DETAILS, "I couldn't understand that request. Rephrase one request with clear naira amounts.")
         return self._prepare(envelope, now, parsed.intent, dict(parsed.fields), parsed.missing, current)
+
+    def _confirm(self, draft, now):
+        # Reserve the outcome before calling the no-write synthetic sink.
+        confirmed = replace(draft, state=State.CONFIRMED, updated_at=now)
+        self._drafts[draft.route] = replace(confirmed, state=State.UNKNOWN)
+        try:
+            acknowledged = self._dispatch(confirmed) is DispatchOutcome.ACKNOWLEDGED
+        except Exception:
+            acknowledged = False
+        if acknowledged:
+            self._drafts[draft.route] = confirmed
+            return Reply(State.CONFIRMED, "Draft confirmed for the synthetic rehearsal.", confirmed)
+        return Reply(State.UNKNOWN, "The outcome is uncertain. Check it before trying again.", self._drafts[draft.route])
 
     def _matches(self, route, name):
         if not name:
