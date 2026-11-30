@@ -1,0 +1,149 @@
+{
+  "algorithm": "Ed25519",
+  "bound_synthetic_context": {
+    "artifact_sha256": "327b41b7439e4fac01e0a54d053aaa32eb2ffa27b2c47926d35e3d0847f1a26f",
+    "backup_id": "synthetic-backup-12",
+    "backup_sha256": "e6b8fb74ae518fe0f57984df471ee5b7561f46f309ecc9b2d788744ad22268cc",
+    "build_provenance_sha256": "db11ccc39311dffd31e2b214b934ced14e75b83272a177f7fa95ed7e38422748",
+    "capture_event": "synthetic-capture",
+    "capture_sequence": 12,
+    "custody_sha256": "c070d97863ada9f0ac0f07fd5ea5a1e99158265661d57af83a6ebbb1acdce402",
+    "environment": "synthetic-loopback",
+    "epoch": 1,
+    "fence_sha256": "f8aa6710ed5e8bb211f781fa59b62fc193a8adca660fb651f2352f2ec3807739",
+    "frozen_sha256": "e6b8fb74ae518fe0f57984df471ee5b7561f46f309ecc9b2d788744ad22268cc",
+    "operation": "restore-and-admit",
+    "purpose": "synthetic-admission",
+    "readiness_sha256": "8bfb58c4d25ce3047da57958897bf3efc64a33d61554c45ce2f3802d22938190",
+    "reconciliation_sha256": "8ba2715b421360841bf1763854f5ce7d8d3d5fa8c0919171e6f62dd0c7442e0a",
+    "repository": "agbajialexander/kudiledger_ai",
+    "revision": "9b276ac0782a6df83f7f34d829e8b69993a792df",
+    "scope": "restore-and-issue-one-mapped-writer",
+    "source_id": "synthetic-source",
+    "sqlite_runtime": "3.50.4",
+    "target_id": "synthetic-restore-target",
+    "version": 1,
+    "versions": [
+      1,
+      2,
+      3
+    ]
+  },
+  "format_version": 1,
+  "scope": "disposable synthetic fixture, no operational approval",
+  "successful_admission": {
+    "admission": {
+      "account_links_invalidated": 2,
+      "admission_sha256": "ab8b97b23611bdb92a85ea9a76f39b8d5edb3383b215ae348fad3f1a424a4895",
+      "approval_authority": "SYNTHETIC TEST ONLY",
+      "epoch": 1,
+      "manifest_sha256": "f8aa6710ed5e8bb211f781fa59b62fc193a8adca660fb651f2352f2ec3807739",
+      "revision": "954a6730eb5f96aa35a841a0e8ba9f03c2f7adc7",
+      "schema_versions": [
+        1,
+        2,
+        3
+      ],
+      "sessions_revoked": 7,
+      "snapshot": {
+        "audits": {
+          "account_security_audit": 2,
+          "recovery_operator_audit": 1
+        },
+        "financial": {
+          "debt_adjustments": {
+            "records": 1,
+            "scoped_references": 1,
+            "totals_kobo": {
+              "delta_kobo": -1
+            }
+          },
+          "expenses": {
+            "records": 1,
+            "scoped_references": 1,
+            "totals_kobo": {
+              "amount_kobo": 101
+            }
+          },
+          "repayments": {
+            "records": 1,
+            "scoped_references": 1,
+            "totals_kobo": {
+              "amount_kobo": 501
+            }
+          },
+          "sale_reversals": {
+            "records": 1,
+            "scoped_references": 1,
+            "totals_kobo": {
+              "amount_kobo": 1001
+            }
+          },
+          "sales": {
+            "records": 3,
+            "scoped_references": 3,
+            "totals_kobo": {
+              "paid_kobo": 2001,
+              "total_kobo": 12003
+            }
+          }
+        },
+        "legacy_businesses": 3,
+        "recovery": {
+          "by_stage": {
+            "prepared": 1,
+            "rejected": 1,
+            "verified": 1
+          },
+          "records": 3
+        }
+      },
+      "staff_invites_revoked": 1,
+      "trigger_count": 81
+    },
+    "balance_kobo": 7498,
+    "case_id": "9bdb7b48-1049-46a8-a50d-ed9c11343e60",
+    "envelope_sha256": "55da2a27b1a6d675f7509b8aed0c7ba128c27efbb464903db5f8da47ccc687a4",
+    "replay_rejected": true,
+    "revoked_grant_denied": true,
+    "roles_verified": [
+      "artifact-publisher",
+      "backup-custodian",
+      "product-owner",
+      "restore-operator",
+      "security-reviewer",
+      "writer-admission"
+    ],
+    "substitution_rejected": true
+  },
+  "tests_executed": [
+    {
+      "name": "test_canonical_encoding_fields_and_supported_formats",
+      "result": "passed"
+    },
+    {
+      "name": "test_case_and_approval_single_use_is_atomic",
+      "result": "passed"
+    },
+    {
+      "name": "test_signatures_require_distinct_authorities_and_proper_roles",
+      "result": "passed"
+    },
+    {
+      "name": "test_signed_admission_checks_files_and_preserves_user_scope",
+      "result": "passed"
+    },
+    {
+      "name": "test_tampered_signature_claim_key_and_revocation",
+      "result": "passed"
+    },
+    {
+      "name": "test_valid_signatures_cannot_bypass_failed_restore_safeguards",
+      "result": "passed"
+    },
+    {
+      "name": "test_valid_signatures_cannot_override_current_policy_or_time",
+      "result": "passed"
+    }
+  ]
+}
