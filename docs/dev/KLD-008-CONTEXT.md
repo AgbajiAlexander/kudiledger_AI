@@ -1,19 +1,16 @@
 # KLD-008 context
 
-- Milestone KLD-008A. Branch feature/KLD-008A-synthetic-conversation-engine.
-- Baseline 06a983d7eedf3240fac31e357b96e26bee9b5bbf. Baseline workflow 46462077201 passed.
-- Goal is deterministic English and Nigerian Pidgin bookkeeping drafts with explicit confirmation.
-- Plan is a bounded parser, authenticated synthetic conversation state and a no-write dispatcher, followed by focused and release tests.
-- Money uses integer kobo. Verified customer selection and explicit references precede financial confirmation. No operational route or ledger mutation.
+- Current milestone KLD-008B Slice 1 on feature/KLD-008B-durable-conversation-receipts.
+- Baseline 5f97da56ea903426d674e4a590713c1e6f699b1b. Baseline workflow 46471345783 passed.
+- Goal is synthetic durable receipts and explicitly authorized confirmation without ledger writes.
+- app/conversation/engine.py supplies the existing grammar and a confirmation planning seam.
+- app/conversation/durable.py owns the disposable schema, live enrollment checks, immutable revisions, deduplicated receipts, reservation and verified synthetic acknowledgement.
+- tests/test_durable_conversation.py covers concurrent SQLite connections and process death, restore, revocation and the no-write boundary.
+- Reservation commits before dispatch. An unknown outcome never triggers redispatch. A restore is read-only and needs latest custody evidence and current enrollment.
+- Known limits. No production routing, dispatch-time financial authorization, durable external custody, capacity or retention policy.
+- Next action. Verify focused and complete tests, push and verify exact-head CI.
 
-## Implementation checkpoint
+## Prior slice
 
-- Code and test commit 055dabb3690437e26b1f067ce82aa0e70dd8b5cb. Resolve the review head with git rev-parse HEAD after any documentation-only update.
-- app/conversation/parser.py defines the bounded grammar and uses the existing integer-kobo conversion.
-- app/conversation/engine.py checks enrolled route/scope, resolves verified customer IDs, tracks immutable drafts and deduplicates message and confirmation delivery. The fake dispatch has no ledger access.
-- tests/test_conversation_engine.py covers the four intents, English and Pidgin patterns, validation, scope, stale confirmations, duplicate delivery and uncertain acknowledgement.
-- Focused conversation and financial/recovery suite passed 36 tests in 66.334 s. pip check and tracked release-file checks passed.
-- Known limit. State and message receipts are process-local. Live authority and durable replay are future slices.
-- Windows full suite passed 365 tests in 419.614 s, including staging browser checks. The stalled first run was stopped.
-- Next action. Verify exact-head CI and stop at product-owner and AI-assisted review.
-- [Review PR](https://github.com/AgbajiAlexander/kudiledger_AI/pulls?q=is%3Apr+head%3Afeature%2FKLD-008A-synthetic-conversation-engine) and [branch CI](https://github.com/AgbajiAlexander/kudiledger_AI/actions?query=branch%3Afeature%2FKLD-008A-synthetic-conversation-engine).
+- KLD-008A introduced the bounded English and Pidgin grammar and no-write state engine. [PR 25](https://github.com/AgbajiAlexander/kudiledger_AI/pull/25)
+- Prior code checkpoint 055dabb3690437e26b1f067ce82aa0e70dd8b5cb. Prior 365-test release gate passed.
