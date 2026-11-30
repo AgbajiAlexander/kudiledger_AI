@@ -5,17 +5,15 @@ import json
 import re
 import shutil
 import subprocess
-from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Lock
 from uuid import UUID
 
 from app.operations.mapping_catchup import fingerprint
-from app.operations.migration_reconciliation import _metrics, _open_snapshot
 from app.operations.tenant_readiness import verify_tenant_readiness
 from tests import fence_restore_harness as restore
+from tests.durable_admission_journal import TrustRejected, canonical, reconciliation_binding, sha
 
 
 ROLES = frozenset({"artifact-publisher", "backup-custodian", "restore-operator",
@@ -35,19 +33,6 @@ SYNTHETIC_OPERATION = {
     "operation": "restore-and-admit",
     "scope": "restore-and-issue-one-mapped-writer",
 }
-
-
-class TrustRejected(ValueError):
-    pass
-
-
-def canonical(document):
-    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
-                      allow_nan=False).encode("ascii")
-
-
-def sha(value):
-    return hashlib.sha256(canonical(value)).hexdigest()
 
 
 def _unique(pairs):
@@ -150,22 +135,6 @@ def _verify_signature(key, message, signature):
                        "-rawin", "-in", data, "-sigfile", signed).returncode == 0
 
 
-class DecisionRegistry:
-    """An isolated, thread-safe test registry. The caller pins the current capture policy."""
-
-    def __init__(self):
-        self._case_ids = set()
-        self._approval_ids = set()
-        self._lock = Lock()
-
-    def consume(self, claims):
-        with self._lock:
-            if claims["case_id"] in self._case_ids or claims["approval_id"] in self._approval_ids:
-                raise TrustRejected("replayed_decision")
-            self._case_ids.add(claims["case_id"])
-            self._approval_ids.add(claims["approval_id"])
-
-
 class SignedAdmission:
     def __init__(self, trust, expected_policy, registry, *, target_path):
         if any(expected_policy.get(name) != value for name, value in SYNTHETIC_OPERATION.items()):
@@ -225,18 +194,36 @@ class SignedAdmission:
             raise TrustRejected("readiness_binding_mismatch")
         if sha(reconciliation_binding(claims, lab)) != claims["reconciliation_sha256"]:
             raise TrustRejected("reconciliation_binding_mismatch")
-        self.registry.consume(claims)
+        signatures = _parse(wire)[1]
+        trust_set = sorted((item["key_id"], item["role"], item["authority"],
+                            hashlib.sha256(self.trust[item["key_id"]].public_der).hexdigest())
+                           for item in signatures)
+        self.registry._reserve_verified(claims, hashlib.sha256(wire).hexdigest(), sha(trust_set), now)
+        case_id = claims["case_id"]
+        self.registry._transition(case_id, "RESTORING", now)
         approval = restore.TestAdmission(
             restore.admission_hash(claims["backup_sha256"], claims["frozen_sha256"], manifest),
             restore.APPROVED_REVISION, restore.TEST_AUTHORITY, "approve",
         )
-        result = lab.restore(claims["backup_sha256"], claims["frozen_sha256"], manifest, approval)
-        return result, lab.issue_writer()
-
-
-def reconciliation_binding(claims, lab):
-    """Bind the preflight projections. Slice 3 verifies the evidence independently."""
-    with closing(_open_snapshot(lab.backup)) as backup, closing(_open_snapshot(lab.frozen)) as frozen:
-        return {"procedure": "frozen-whole-row-and-recovery-v1", "backup_sha256": claims["backup_sha256"],
-                "frozen_sha256": claims["frozen_sha256"], "backup_metrics": _metrics(backup),
-                "frozen_metrics": _metrics(frozen)}
+        restore_completed = False
+        try:
+            result = lab.restore(claims["backup_sha256"], claims["frozen_sha256"], manifest, approval)
+            restore_completed = True
+            published = lab._publication_digest()
+        except restore.RestoreRejected:
+            if restore_completed or lab.destination.exists():
+                self.registry._transition(case_id, "OUTCOME_UNKNOWN", now, outcome="interrupted")
+            else:
+                self.registry._transition(case_id, "FAILED", now, outcome="restore_failed")
+            raise
+        except Exception:
+            self.registry._transition(case_id, "OUTCOME_UNKNOWN", now, outcome="interrupted")
+            raise
+        self.registry._transition(case_id, "PUBLISHED", now, publication=published)
+        try:
+            writer = lab.issue_writer()
+        except restore.RestoreRejected:
+            self.registry._transition(case_id, "FAILED", now, outcome="admission_failed")
+            raise
+        self.registry._transition(case_id, "ADMITTED", now, publication=published)
+        return result, writer
