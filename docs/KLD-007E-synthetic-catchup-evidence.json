@@ -1,0 +1,149 @@
+{
+  "ambiguous_owner_rejected": true,
+  "audit": {
+    "applied": 2,
+    "approval_authority": "SYNTHETIC TEST ONLY",
+    "approval_provenance": "disposable test harness",
+    "approved": 2,
+    "financial_and_other_rows_unchanged": true,
+    "manifest_sha256": "f79f542bdf965d447a80d79c992b52877182833cebc99f0e4949072f3e6eaf5e",
+    "noop": false,
+    "proposed": 2,
+    "rejected": 0,
+    "schema_versions": [
+      1,
+      2,
+      3
+    ]
+  },
+  "concurrent_execution_verified": true,
+  "customer_balance_kobo_before_and_after": 999,
+  "manifest": {
+    "blockers": [],
+    "changes": [
+      {
+        "business_id": "2baa5590-b956-4ea2-8ec7-d3403f77cfd3",
+        "classification": "eligible",
+        "conflicts": [],
+        "default_branch_id": "2baa5590-b956-4ea2-8ec7-d3403f77cfd3",
+        "effective_owner_user_ids": [
+          "42ac9e62-7c94-46b2-932a-5578b9b4ab6e"
+        ],
+        "evidence": "unique_legacy_owner_grant",
+        "organization_id": "a1dc697a-848b-5498-a218-c420262dc7b9"
+      },
+      {
+        "business_id": "a4c6745f-d02d-4e61-a45a-9bbd4bde568f",
+        "classification": "eligible",
+        "conflicts": [],
+        "default_branch_id": "a4c6745f-d02d-4e61-a45a-9bbd4bde568f",
+        "effective_owner_user_ids": [
+          "91d4cee6-d4c8-471e-93da-35ea27f2a831"
+        ],
+        "evidence": "unique_legacy_owner_grant",
+        "organization_id": "b7fee091-729d-535d-8684-3ca182b4bbd8"
+      }
+    ],
+    "entries": [
+      {
+        "business_id": "2baa5590-b956-4ea2-8ec7-d3403f77cfd3",
+        "classification": "eligible",
+        "conflicts": [],
+        "default_branch_id": "2baa5590-b956-4ea2-8ec7-d3403f77cfd3",
+        "effective_owner_user_ids": [
+          "42ac9e62-7c94-46b2-932a-5578b9b4ab6e"
+        ],
+        "evidence": "unique_legacy_owner_grant",
+        "organization_id": "a1dc697a-848b-5498-a218-c420262dc7b9"
+      },
+      {
+        "business_id": "870da490-c7ac-44aa-ab2e-83a631827c75",
+        "classification": "already_mapped",
+        "conflicts": [],
+        "default_branch_id": "870da490-c7ac-44aa-ab2e-83a631827c75",
+        "effective_owner_user_ids": [
+          "5b853f36-9d92-466c-81ae-8f245ed71c9e"
+        ],
+        "organization_id": "6a53ea64-d802-4bf3-964b-44f7f61c6cc6",
+        "staff_assignments": 1
+      },
+      {
+        "business_id": "a4c6745f-d02d-4e61-a45a-9bbd4bde568f",
+        "classification": "eligible",
+        "conflicts": [],
+        "default_branch_id": "a4c6745f-d02d-4e61-a45a-9bbd4bde568f",
+        "effective_owner_user_ids": [
+          "91d4cee6-d4c8-471e-93da-35ea27f2a831"
+        ],
+        "evidence": "unique_legacy_owner_grant",
+        "organization_id": "b7fee091-729d-535d-8684-3ca182b4bbd8"
+      }
+    ],
+    "immutable_state": "3527773e59fdd75271108e020c5cd05da94afc6eb87916694915494c684c4d48",
+    "manifest_sha256": "f79f542bdf965d447a80d79c992b52877182833cebc99f0e4949072f3e6eaf5e",
+    "manifest_version": 1,
+    "post_mapping": "6b0e913fdf50a3586d6f3867b6cf176b10f4c86b00a222944add7513e01d953b",
+    "pre_mapping": "989b55691bc92436876215ec54ebfbc34aecbc3b81504b40ed6339c73cabbe83",
+    "schema_versions": [
+      1,
+      2,
+      3
+    ],
+    "snapshot_sha256": "cdf8390bef8e0cfbfb4dc7fa51dc29a71879bffb4adeab04903473da49a50f7f"
+  },
+  "readiness_after": {
+    "counts": {
+      "branch_assignments": 1,
+      "branches": 3,
+      "businesses": 3,
+      "organizations": 3
+    },
+    "issues": {
+      "conflicting_branches": 0,
+      "cross_organization_assignments": 0,
+      "duplicate_branch_assignments": 0,
+      "duplicate_branch_ids": 0,
+      "foreign_key_violations": 0,
+      "legacy_owner_drift": 0,
+      "legacy_owners_on_nondefault_branches": 0,
+      "nonstaff_assignments": 0,
+      "organization_owner_drift": 0,
+      "organizations_without_effective_owner": 0,
+      "orphaned_assignments": 0,
+      "unmapped_businesses": 0,
+      "wrong_default_counts": 0
+    },
+    "passed": true,
+    "schema_ready": true,
+    "sqlite_integrity": true
+  },
+  "readiness_before": {
+    "counts": {
+      "branch_assignments": 1,
+      "branches": 1,
+      "businesses": 3,
+      "organizations": 1
+    },
+    "issues": {
+      "conflicting_branches": 0,
+      "cross_organization_assignments": 0,
+      "duplicate_branch_assignments": 0,
+      "duplicate_branch_ids": 0,
+      "foreign_key_violations": 0,
+      "legacy_owner_drift": 0,
+      "legacy_owners_on_nondefault_branches": 0,
+      "nonstaff_assignments": 0,
+      "organization_owner_drift": 0,
+      "organizations_without_effective_owner": 0,
+      "orphaned_assignments": 0,
+      "unmapped_businesses": 2,
+      "wrong_default_counts": 0
+    },
+    "passed": false,
+    "schema_ready": true,
+    "sqlite_integrity": true
+  },
+  "replay_noop_verified": true,
+  "rollback_verified": true,
+  "stale_approval_rejected": true
+}
