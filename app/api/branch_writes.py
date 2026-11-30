@@ -1,9 +1,10 @@
 """Synthetic-only transactional branch writes. The standard app never mounts them."""
 
 import json
+import sqlite3
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -101,7 +102,7 @@ def verify_gated_attempt_snapshot(ledger, db, organization_id, branch_id, attemp
     return _verify_commit(ledger, db, row, _evidence_payload(row, organization_id))
 
 
-def branch_write_router(ledger, *, replay=None):
+def branch_write_router(ledger, *, replay=None, customer_requests=None):
     router = APIRouter(prefix=PREFIX, include_in_schema=False)
 
     def execute(credentials, organization, branch, capability, operation, *, writer=True):
@@ -129,6 +130,8 @@ def branch_write_router(ledger, *, replay=None):
 
         def operation(db, scope, token):
             require_financial_permission(db, token, scope.organization_id, scope.branch_id, Cap.RECOVERY_CHANGE_OWN)
+            if customer_requests is not None:
+                customer_requests.reject_financial_key(db, attempt_id)
             if replay is not None:
                 retry = replay.lookup(ledger, db, scope, attempt_id, kind=kind, payload=payload)
                 if retry is not None:
@@ -157,9 +160,20 @@ def branch_write_router(ledger, *, replay=None):
 
     @router.post("/customers", status_code=201)
     def customer(organization_id: str, branch_id: str, payload: Customer,
-                 credentials: HTTPAuthorizationCredentials = Depends(bearer)):
-        return execute(credentials, organization_id, branch_id, Cap.CUSTOMER_CREATE,
-                       lambda db, scope, _: {"id": ledger.create_customer(scope.branch_id, payload.name, _db=db)})
+                 credentials: HTTPAuthorizationCredentials = Depends(bearer),
+                 idempotency_key: list[str] | None = Header(default=None, alias="Idempotency-Key")):
+        def create(db, scope, _):
+            if customer_requests is not None:
+                result = customer_requests.create(ledger, db, scope, idempotency_key, payload)
+                return {"id": result.customer_id}
+            return {"id": ledger.create_customer(scope.branch_id, payload.name, _db=db)}
+
+        try:
+            return execute(credentials, organization_id, branch_id, Cap.CUSTOMER_CREATE, create)
+        except (sqlite3.Error, OSError):
+            if customer_requests is None:
+                raise
+            raise HTTPException(status_code=503, detail="Customer request storage unavailable") from None
 
     @router.post("/sales", status_code=201)
     def sale(organization_id: str, branch_id: str, attempt_id: UUID, payload: Sale,

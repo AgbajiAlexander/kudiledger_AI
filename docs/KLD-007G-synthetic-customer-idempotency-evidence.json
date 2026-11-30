@@ -1,0 +1,158 @@
+{
+  "message_redelivery_conflict_and_same_name_distinct_keys": {
+    "changed_request_rejected": true,
+    "counts_after_distinct_same_name_key": [
+      4,
+      2
+    ],
+    "counts_after_same_key_retries": [
+      3,
+      1
+    ],
+    "counts_before": [
+      2,
+      0
+    ],
+    "customer_id_commitment": "f14250907f29318514730583a017062abde898f2fdd2084ca96efcc06685d5a2",
+    "exact_replay": true,
+    "request_key_commitment": "1faa4f87b416f799f91fe9df16c5ede1d02b197a8a9c7e86817fad78ac81441a"
+  },
+  "restore_continuity_and_exact_kobo_history": {
+    "after_financial_totals": {
+      "debt_adjustments": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "delta_kobo": -1
+        }
+      },
+      "expenses": {
+        "records": 0,
+        "scoped_references": 0,
+        "totals_kobo": {
+          "amount_kobo": 0
+        }
+      },
+      "repayments": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "amount_kobo": 501
+        }
+      },
+      "sale_reversals": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "amount_kobo": 1001
+        }
+      },
+      "sales": {
+        "records": 2,
+        "scoped_references": 2,
+        "totals_kobo": {
+          "paid_kobo": 2001,
+          "total_kobo": 11002
+        }
+      }
+    },
+    "balance_kobo": 7498,
+    "before_financial_totals": {
+      "debt_adjustments": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "delta_kobo": -1
+        }
+      },
+      "expenses": {
+        "records": 0,
+        "scoped_references": 0,
+        "totals_kobo": {
+          "amount_kobo": 0
+        }
+      },
+      "repayments": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "amount_kobo": 501
+        }
+      },
+      "sale_reversals": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "amount_kobo": 1001
+        }
+      },
+      "sales": {
+        "records": 2,
+        "scoped_references": 2,
+        "totals_kobo": {
+          "paid_kobo": 2001,
+          "total_kobo": 11002
+        }
+      }
+    },
+    "exact_restore_replay": true,
+    "financial_rows_unchanged": true,
+    "post_backup_missing_key_denied": true,
+    "restored_counts": [
+      3,
+      1
+    ]
+  },
+  "scope": "disposable synthetic customer and finance data",
+  "tests_executed": [
+    {
+      "name": "test_cross_scope_live_revocation_expiry_and_capability",
+      "result": "passed"
+    },
+    {
+      "name": "test_header_and_legacy_customer_creation_contract",
+      "result": "passed"
+    },
+    {
+      "name": "test_message_redelivery_conflict_and_same_name_distinct_keys",
+      "result": "passed"
+    },
+    {
+      "name": "test_operation_keys_are_shared_with_financial_recovery",
+      "result": "passed"
+    },
+    {
+      "name": "test_process_concurrent_identical_and_conflicting_unique_keys",
+      "result": "passed"
+    },
+    {
+      "name": "test_process_crash_and_restart_share_durable_result",
+      "result": "passed"
+    },
+    {
+      "name": "test_queued_retry_checks_customer_link_and_writer_freeze",
+      "result": "passed"
+    },
+    {
+      "name": "test_registry_faults_and_missing_or_moved_customer_fail_closed",
+      "result": "passed"
+    },
+    {
+      "name": "test_restore_continuity_and_exact_kobo_history",
+      "result": "passed"
+    },
+    {
+      "name": "test_unknown_schema_version_denies_new_and_exact_requests",
+      "result": "passed"
+    }
+  ],
+  "verified_examples": {
+    "missing_or_corrupted_registry_evidence": "denied_without_recreation",
+    "process_concurrent_conflict": "one_customer_changed_request_denied",
+    "process_concurrent_identical": "one_customer_same_id",
+    "process_exit_after_commit": "restart_returns_original_customer",
+    "process_exit_before_commit": "customer_and_request_rolled_back_together",
+    "restore_missing_post_backup_key": "unknown_outcome_no_creation",
+    "wrong_scope_or_revocation": "denied_without_customer_id"
+  }
+}
