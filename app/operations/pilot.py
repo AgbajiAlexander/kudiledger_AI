@@ -90,6 +90,22 @@ def backup_database(source, destination):
     return _publish(target, snapshot)
 
 
+def _sanitize_restore(db, now):
+    # Restored credentials remain usable for a new sign-in.
+    db.execute("DELETE FROM sessions")
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_links'").fetchone():
+        db.execute("DELETE FROM account_links")
+    if db.execute("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'staff_invitations'").fetchone():
+        revoked = db.execute(
+            """UPDATE staff_invitations SET revoked_at = ?
+               WHERE accepted_at IS NULL AND revoked_at IS NULL RETURNING id""", (now,),
+        ).fetchall()
+        db.executemany(
+            """INSERT INTO staff_invitation_audit(invitation_id, event, created_at)
+               VALUES (?, 'restore_revoked', ?)""", ((row[0], now) for row in revoked),
+        )
+
+
 def restore_database(backup, destination, expected_sha256):
     backup = Path(backup).resolve(strict=True)
     target = _destination(destination)
@@ -100,20 +116,7 @@ def restore_database(backup, destination, expected_sha256):
             raise ValueError("Backup checksum does not match")
         _validate(staged)
         with closing(sqlite3.connect(staged)) as db, db:
-            # Restored credentials remain usable for a new sign-in.
-            db.execute("DELETE FROM sessions")
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_links'").fetchone():
-                db.execute("DELETE FROM account_links")
-            if db.execute("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'staff_invitations'").fetchone():
-                now = int(time.time())
-                revoked = db.execute(
-                    """UPDATE staff_invitations SET revoked_at = ?
-                       WHERE accepted_at IS NULL AND revoked_at IS NULL RETURNING id""", (now,),
-                ).fetchall()
-                db.executemany(
-                    """INSERT INTO staff_invitation_audit(invitation_id, event, created_at)
-                       VALUES (?, 'restore_revoked', ?)""", ((row[0], now) for row in revoked),
-                )
+            _sanitize_restore(db, int(time.time()))
 
     return _publish(target, restore_copy)
 

@@ -1,0 +1,100 @@
+{
+  "checks": {
+    "fault_injection_left_source_and_destination_unchanged": true,
+    "fence_damage_rejected": true,
+    "known_schema_versions_rehearsed": [
+      1,
+      2,
+      3
+    ],
+    "pre_fence_snapshot_remained_quarantined": true,
+    "unresolved_recovery_rejected": true,
+    "untrusted_backup_approval_and_publication_rejected": true
+  },
+  "fenced_restore": {
+    "account_links_invalidated": 2,
+    "admission_sha256": "85a703a127cf2c9d77c948ea04f48d98fd747641918bbc085a4aee58ba5b4c6a",
+    "approval_authority": "SYNTHETIC TEST ONLY",
+    "balance_kobo": 7498,
+    "epoch": 1,
+    "gated_uuid_association_preserved": true,
+    "legacy_and_raw_writers_denied": true,
+    "manifest_sha256": "f8aa6710ed5e8bb211f781fa59b62fc193a8adca660fb651f2352f2ec3807739",
+    "revision": "954a6730eb5f96aa35a841a0e8ba9f03c2f7adc7",
+    "revoked_grant_denied": true,
+    "schema_versions": [
+      1,
+      2,
+      3
+    ],
+    "sessions_revoked": 7,
+    "snapshot": {
+      "audits": {
+        "account_security_audit": 2,
+        "recovery_operator_audit": 1
+      },
+      "financial": {
+        "debt_adjustments": {
+          "records": 1,
+          "scoped_references": 1,
+          "totals_kobo": {
+            "delta_kobo": -1
+          }
+        },
+        "expenses": {
+          "records": 1,
+          "scoped_references": 1,
+          "totals_kobo": {
+            "amount_kobo": 101
+          }
+        },
+        "repayments": {
+          "records": 1,
+          "scoped_references": 1,
+          "totals_kobo": {
+            "amount_kobo": 501
+          }
+        },
+        "sale_reversals": {
+          "records": 1,
+          "scoped_references": 1,
+          "totals_kobo": {
+            "amount_kobo": 1001
+          }
+        },
+        "sales": {
+          "records": 3,
+          "scoped_references": 3,
+          "totals_kobo": {
+            "paid_kobo": 2001,
+            "total_kobo": 12003
+          }
+        }
+      },
+      "legacy_businesses": 3,
+      "recovery": {
+        "by_stage": {
+          "prepared": 1,
+          "rejected": 1,
+          "verified": 1
+        },
+        "records": 3
+      }
+    },
+    "staff_invites_revoked": 1,
+    "trigger_count": 81
+  },
+  "post_backup": {
+    "missing_transactions": [
+      {
+        "business_id": "eac54140-cb13-4c07-9106-f624b5aa5d38",
+        "reference": "AFTER-BACKUP",
+        "table": "expenses",
+        "transaction_id": "3e727fe8-1f14-40a7-84f3-18a4f03b77a6"
+      }
+    ],
+    "outcome": "source_reconciliation_required",
+    "published": false
+  },
+  "scope": "synthetic fixtures only"
+}
