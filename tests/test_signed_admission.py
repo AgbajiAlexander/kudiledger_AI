@@ -13,6 +13,7 @@ from app.operations.mapping_catchup import fingerprint
 from app.operations.tenant_readiness import verify_tenant_readiness
 from app.services.financial_authorization import FinancialCapability, require_financial_permission
 from tests import fence_restore_harness as restore
+from tests.durable_admission_journal import DecisionRegistry
 from tests import signed_admission_harness as trust
 from tests import test_fence_restore_admission as fixtures
 
@@ -51,7 +52,9 @@ class TestSignedAdmission(unittest.TestCase):
                             sqlite_runtime=sqlite3.sqlite_version, epoch=1, versions=[1, 2, 3])
         for binding in ("backup", "frozen", "fence", "readiness", "reconciliation"):
             self.context[f"{binding}_sha256"] = trust.sha(binding)
-        self.registry = trust.DecisionRegistry()
+        journal_root = TemporaryDirectory(prefix="kld-signed-decisions-")
+        self.addCleanup(journal_root.cleanup)
+        self.registry = DecisionRegistry._initialize(Path(journal_root.name))
 
     def signed(self, changes=None, omit=None):
         claims = {**self.context, "case_id": str(uuid4()), "approval_id": str(uuid4()),
@@ -144,7 +147,7 @@ class TestSignedAdmission(unittest.TestCase):
 
         def consume():
             try:
-                self.registry.consume(claims)
+                self.registry._reserve_verified(claims, trust.sha(envelope), trust.sha("verified fixture roles"), NOW)
                 return "consumed"
             except trust.TrustRejected as error:
                 return str(error)
@@ -154,7 +157,8 @@ class TestSignedAdmission(unittest.TestCase):
         self.assertCountEqual(results, ["consumed", "replayed_decision"])
         for field in ("approval_id", "case_id"):
             with self.assertRaisesRegex(trust.TrustRejected, "replayed_decision"):
-                self.registry.consume({**claims, field: str(uuid4())})
+                self.registry._reserve_verified({**claims, field: str(uuid4())}, trust.sha(envelope),
+                                                trust.sha("verified fixture roles"), NOW)
 
     def fixture(self, problem=None):
         fx = fixtures.TestFenceRestoreAdmission()

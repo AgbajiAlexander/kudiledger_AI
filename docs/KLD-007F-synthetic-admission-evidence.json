@@ -1,0 +1,221 @@
+{
+  "admitted": {
+    "export": {
+      "cases": {
+        "e7316013-590e-4b73-9c69-ab1d355e0596": [
+          "e7316013-590e-4b73-9c69-ab1d355e0596",
+          "4dc991ff-4ebe-48cb-9d70-2407026343bb",
+          "496838b2-6690-4068-9160-6332583ebb9b",
+          {
+            "approval_set_sha256": "e5af70896c57df5ea325d507062abdb904a1ba85d80640bf0d0386972280a88f",
+            "artifact_sha256": "327b41b7439e4fac01e0a54d053aaa32eb2ffa27b2c47926d35e3d0847f1a26f",
+            "backup_sha256": "1517d7a66afd701df68eca6e9173abc938e3a9ceb70e5c6c80171ac41170ca14",
+            "epoch": 1,
+            "evidence_sha256": "13c8cb6835fa0b30ea3ba8b41f4c4d91bcac38d5e91bbf2a4e173ee389cc590c",
+            "fence_sha256": "f8aa6710ed5e8bb211f781fa59b62fc193a8adca660fb651f2352f2ec3807739",
+            "frozen_sha256": "1517d7a66afd701df68eca6e9173abc938e3a9ceb70e5c6c80171ac41170ca14",
+            "operation": "restore-and-admit",
+            "readiness_sha256": "8bfb58c4d25ce3047da57958897bf3efc64a33d61554c45ce2f3802d22938190",
+            "reconciliation_sha256": "f70a50f1d995d27cd896216d2f2a44041d6365693b182e993f5394e0ffb8b11f",
+            "revision": "9b276ac0782a6df83f7f34d829e8b69993a792df",
+            "scope": "restore-and-issue-one-mapped-writer",
+            "target_id": "synthetic-restore-target",
+            "versions": [
+              1,
+              2,
+              3
+            ]
+          }
+        ]
+      },
+      "checkpoint": [
+        "b1c26509-d56d-4be8-9361-cd6b055283eb",
+        1,
+        5,
+        "3423217e98dd03c93b8932e8ad9beecdba83487eec5d0e7f90e6f60511906e59"
+      ],
+      "event_range": [
+        1,
+        5
+      ],
+      "events": [
+        [
+          1,
+          "e7316013-590e-4b73-9c69-ab1d355e0596",
+          "PREPARED",
+          1800000000,
+          null,
+          null,
+          "0000000000000000000000000000000000000000000000000000000000000000",
+          "125c20a913e2f377473bce6535f16acd21ca068cd79b246e2507eab7566ff50a"
+        ],
+        [
+          2,
+          "e7316013-590e-4b73-9c69-ab1d355e0596",
+          "CONSUMED",
+          1800000000,
+          null,
+          null,
+          "125c20a913e2f377473bce6535f16acd21ca068cd79b246e2507eab7566ff50a",
+          "ccc53b6226dd6bc3163b689fd3a25a38d512d59076e6e27e35241569219be89b"
+        ],
+        [
+          3,
+          "e7316013-590e-4b73-9c69-ab1d355e0596",
+          "RESTORING",
+          1800000000,
+          null,
+          null,
+          "ccc53b6226dd6bc3163b689fd3a25a38d512d59076e6e27e35241569219be89b",
+          "4af7f0d5d8a4aec9760e56d51a72add57aba9be02b2125a5eabaea0ef2d180fc"
+        ],
+        [
+          4,
+          "e7316013-590e-4b73-9c69-ab1d355e0596",
+          "PUBLISHED",
+          1800000000,
+          null,
+          "d2287c6234c61360c85848a05022da41aba30fdc96382254dbc866a475db679e",
+          "4af7f0d5d8a4aec9760e56d51a72add57aba9be02b2125a5eabaea0ef2d180fc",
+          "b6b69e46ba1c82c8ab669f81fb3f00e8ec3e4f137d2d2a4c208602b6cbec8812"
+        ],
+        [
+          5,
+          "e7316013-590e-4b73-9c69-ab1d355e0596",
+          "ADMITTED",
+          1800000000,
+          null,
+          "d2287c6234c61360c85848a05022da41aba30fdc96382254dbc866a475db679e",
+          "b6b69e46ba1c82c8ab669f81fb3f00e8ec3e4f137d2d2a4c208602b6cbec8812",
+          "3423217e98dd03c93b8932e8ad9beecdba83487eec5d0e7f90e6f60511906e59"
+        ]
+      ],
+      "journal_id": "b1c26509-d56d-4be8-9361-cd6b055283eb",
+      "verification": "verified",
+      "version": 1
+    },
+    "preserved_balance_kobo": 7498,
+    "recovery": {
+      "by_stage": {
+        "prepared": 1,
+        "rejected": 1,
+        "verified": 1
+      },
+      "records": 3
+    }
+  },
+  "raced_and_replayed": {
+    "cases": {
+      "e47ef992-2d35-4b2f-88fb-159c8dd446ea": [
+        "e47ef992-2d35-4b2f-88fb-159c8dd446ea",
+        "1201e37e-0f6f-4e45-9402-306ea8fef40c",
+        "b8ac790e-c3f2-47d1-84bf-127d5a1cdae0",
+        {
+          "approval_set_sha256": "deafa0f5633a1b030bb4f7b1845e13dcaf2e3e43a8e336d27b19d34aed78529d",
+          "artifact_sha256": "327b41b7439e4fac01e0a54d053aaa32eb2ffa27b2c47926d35e3d0847f1a26f",
+          "backup_sha256": "b5c415fee876dbf4c9569128432e19d7092838a194811c4cf35fec9fca146fed",
+          "epoch": 1,
+          "evidence_sha256": "9bab350dbf61b8d230a6d78674db3ce62256c8282df4e42bd8c26df2f899186f",
+          "fence_sha256": "bfc770512cc135558a1a656c236024fb9e7e51d7e53055c2cb406be67951ace3",
+          "frozen_sha256": "57560d99f0baa463c6ccb1c46992470478649dce45bdf9568edea5f0c1dd4a3d",
+          "operation": "restore-and-admit",
+          "readiness_sha256": "59fbebbf0dbce2d565a994ea1cf6ffa1814b60c9f1b60f160638c5ec236df504",
+          "reconciliation_sha256": "599999dbd00487c20937b3b73200b32e232f3767822f47eaabf5b80c66d88286",
+          "revision": "9b276ac0782a6df83f7f34d829e8b69993a792df",
+          "scope": "restore-and-issue-one-mapped-writer",
+          "target_id": "synthetic-restore-target",
+          "versions": [
+            1,
+            2,
+            3
+          ]
+        }
+      ]
+    },
+    "checkpoint": [
+      "4c770bab-39ca-479e-808c-3818114a5677",
+      1,
+      2,
+      "e6e9e4d58ad23c68fa373896c3d9b84c734aa12303c9b43fe66c96697e950c4f"
+    ],
+    "event_range": [
+      1,
+      2
+    ],
+    "events": [
+      [
+        1,
+        "e47ef992-2d35-4b2f-88fb-159c8dd446ea",
+        "PREPARED",
+        1800000000,
+        null,
+        null,
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "faf55f6714d80d680b3b3daf197a1acde42f09b2c6b1ea9ef96cfb3039a70a2c"
+      ],
+      [
+        2,
+        "e47ef992-2d35-4b2f-88fb-159c8dd446ea",
+        "CONSUMED",
+        1800000000,
+        null,
+        null,
+        "faf55f6714d80d680b3b3daf197a1acde42f09b2c6b1ea9ef96cfb3039a70a2c",
+        "e6e9e4d58ad23c68fa373896c3d9b84c734aa12303c9b43fe66c96697e950c4f"
+      ]
+    ],
+    "journal_id": "4c770bab-39ca-479e-808c-3818114a5677",
+    "verification": "verified",
+    "version": 1
+  },
+  "rejected_examples": {
+    "changed_or_missing_published_file": "conflicting_evidence",
+    "duplicate_consumer_and_restart": "replayed_decision",
+    "old_journal_or_checkpoint_gap": "checkpoint_mismatch",
+    "published_file_without_durable_event": "publication_possible_investigate",
+    "verified_publication_without_admission": "published_without_admission"
+  },
+  "scope": "disposable synthetic fixtures; independent custody simulated locally",
+  "tests_executed": [
+    {
+      "name": "test_actual_process_termination_before_and_after_durable_commit",
+      "result": "passed"
+    },
+    {
+      "name": "test_chain_detects_missing_reordered_and_rewritten_history",
+      "result": "passed"
+    },
+    {
+      "name": "test_failed_admission_and_uncertain_publication_are_distinct",
+      "result": "passed"
+    },
+    {
+      "name": "test_inspection_never_infers_admission_from_a_file",
+      "result": "passed"
+    },
+    {
+      "name": "test_interrupted_final_events_never_return_a_writer",
+      "result": "passed"
+    },
+    {
+      "name": "test_separate_processes_racing_and_restart",
+      "result": "passed"
+    },
+    {
+      "name": "test_signed_success_and_preconsume_failure",
+      "result": "passed"
+    },
+    {
+      "name": "test_state_constraints_capability_and_unavailable_storage",
+      "result": "passed"
+    },
+    {
+      "name": "test_termination_between_checkpoint_and_journal_commit_fails_closed",
+      "result": "passed"
+    },
+    {
+      "name": "test_valid_old_journal_and_checkpoint_mismatch_fail_closed",
+      "result": "passed"
+    }
+  ]
+}

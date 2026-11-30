@@ -261,14 +261,21 @@ class FenceRestoreRehearsal:
         with self._admission_lock:
             return self._issue_writer()
 
-    def _issue_writer(self):
-        if self._published is None or self._issued:
+    def _publication_digest(self):
+        if self._published is None:
             raise RestoreRejected("writer_admission_required")
-        checksum, manifest = self._published
-        destination = self.destination
-        self._owned(destination, "restored.sqlite")
-        if fingerprint(destination) != checksum:
+        checksum, _ = self._published
+        self._owned(self.destination, "restored.sqlite")
+        if not self.destination.is_file() or fingerprint(self.destination) != checksum:
             raise RestoreRejected("published_snapshot_changed")
+        return checksum
+
+    def _issue_writer(self):
+        if self._issued:
+            raise RestoreRejected("writer_admission_required")
+        self._publication_digest()
+        _, manifest = self._published
+        destination = self.destination
 
         fixture = self
 
