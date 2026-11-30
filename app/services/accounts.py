@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from app.db.repayments import RepaymentLedger
 from app.services.authorization import (
-    LegacyScope, active_user, has_scope_schema, legacy_owner, organization_owner, owned_organizations,
+    LegacyScope, active_user, legacy_owner, organization_owner, owned_organizations, recognized_scope_versions,
 )
 
 
@@ -100,43 +100,46 @@ class AccountLedger(RepaymentLedger):
             raise ValueError("Valid email required")
 
         email = self.normalize_email(email)
-        business_id = str(uuid4())
-
         with self._using_connection(_db, immediate=True) as db:
-            if self.legacy_scope is not LegacyScope.COMPATIBILITY and (
-                self.legacy_scope is not LegacyScope.MAPPED_ONLY or not has_scope_schema(db)
+            scope = self.legacy_scope
+            if scope is not LegacyScope.COMPATIBILITY and (
+                scope is not LegacyScope.MAPPED_ONLY or not recognized_scope_versions(db)
             ):
                 raise PermissionError("Tenant provisioning unavailable")
+            business_id = str(uuid4())
+            organization_id = str(uuid4()) if scope is LegacyScope.MAPPED_ONLY else None
             try:
-                db.execute(
-                    "INSERT INTO businesses (id, name) VALUES (?, ?)",
-                    (business_id, business_name.strip()),
+                user_id = self._provision_owner(
+                    db, business_id, business_name.strip(), email, password, organization_id=organization_id,
                 )
-
-                user_id = self._create_user(db, email, password)
-
-                db.execute(
-                    """INSERT INTO memberships
-                       (user_id, business_id, role)
-                       VALUES (?, ?, 'OWNER')""",
-                    (user_id, business_id),
-                )
-                if self.legacy_scope is LegacyScope.MAPPED_ONLY:
-                    organization_id = str(uuid4())
-                    db.execute("INSERT INTO organizations (id, name) VALUES (?, ?)",
-                               (organization_id, business_name.strip()))
-                    db.execute("INSERT INTO branches (id, organization_id, is_default) VALUES (?, ?, 1)",
-                               (business_id, organization_id))
-                    db.execute(
-                        "INSERT INTO organization_memberships (organization_id, user_id, role) VALUES (?, ?, 'OWNER')",
-                        (organization_id, user_id),
-                    )
             except sqlite3.IntegrityError as error:
-                raise ValueError(
-                    "Account could not be registered"
-                ) from error
+                raise ValueError("Account could not be registered") from error
 
         return {"user_id": user_id, "business_id": business_id}
+
+    def _provision_owner(self, db, business_id, name, email, password, *, organization_id):
+        """Create one owner and business within the provisioning transaction."""
+        if not db.in_transaction:
+            raise RuntimeError("Provisioning requires an active transaction")
+        if organization_id is not None and (
+            business_id == organization_id
+            or db.execute("SELECT 1 FROM organizations WHERE id=?", (business_id,)).fetchone()
+            or db.execute("SELECT 1 FROM businesses WHERE id=?", (organization_id,)).fetchone()
+        ):
+            raise sqlite3.IntegrityError("Conflicting tenant identity")
+        db.execute("INSERT INTO businesses (id, name) VALUES (?, ?)", (business_id, name))
+        user_id = self._create_user(db, email, password)
+        db.execute("INSERT INTO memberships (user_id, business_id, role) VALUES (?, ?, 'OWNER')",
+                   (user_id, business_id))
+        if organization_id is not None:
+            db.execute("INSERT INTO organizations (id, name) VALUES (?, ?)", (organization_id, name))
+            db.execute("INSERT INTO branches (id, organization_id, is_default) VALUES (?, ?, 1)",
+                       (business_id, organization_id))
+            db.execute(
+                "INSERT INTO organization_memberships (organization_id, user_id, role) VALUES (?, ?, 'OWNER')",
+                (organization_id, user_id),
+            )
+        return user_id
 
     def create_business(self, name):
         if self.legacy_scope is not LegacyScope.COMPATIBILITY:

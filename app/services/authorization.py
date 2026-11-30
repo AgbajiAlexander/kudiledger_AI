@@ -46,6 +46,20 @@ def has_scope_schema(db):
     return True
 
 
+def recognized_scope_versions(db):
+    """Return the exact supported tenant migration sequence, if present."""
+    if not has_scope_schema(db):
+        return ()
+    versions = tuple(row[0] for row in db.execute("SELECT version FROM kudiledger_schema_versions ORDER BY version"))
+    required = {
+        (1,): set(),
+        (1, 2): {"staff_invitations", "staff_invitation_branches", "staff_invitation_audit"},
+        (1, 2, 3): {"staff_invitations", "staff_invitation_branches", "staff_invitation_audit", "staff_permission_audit"},
+    }.get(versions)
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+    return versions if required is not None and required <= tables else ()
+
+
 def legacy_owner(db, user_id, branch_id, *, scope):
     row = db.execute(
         "SELECT role, user_id FROM memberships WHERE user_id = ? AND business_id = ? AND role = 'OWNER'",
