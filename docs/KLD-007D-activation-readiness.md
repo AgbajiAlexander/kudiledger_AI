@@ -46,7 +46,7 @@ All entries are **Open**. CI success supplies synthetic evidence only.
 | ID | Severity and subsystem | Gap and required remediation | Acceptance and evidence | Responsible role |
 | --- | --- | --- | --- | --- |
 | D01 | Critical, mappings | Synthetic v2/v3 catch-up and atomic provisioning are rehearsed. Operational ownership approval and mapping reconciliation remain pending. | Verified backups, no drift or missing mappings, and reviewed exact-kobo reconciliation. | Database and security |
-| D02 | Critical, recovery retention | Archived UUIDs could lose replay association. Approve retention and design durable scoped replay lookup. | Late retry, archive/restore, tamper and concurrent no-duplicate tests. | Product, privacy and ledger |
+| D02 | Critical, recovery retention | Synthetic copy-and-verify archival, late and conflicting retries and rollback uncertainty passed rehearsal. Retention duration, independent custody and human security acceptance remain pending. | Late retry, archive/restore, tamper and concurrent no-duplicate tests. | Product, privacy and ledger |
 | D03 | Critical, operator trust | A synthetic case-scoped boundary and access audit passed rehearsal. Real identity, independent case approval, operational audit custody and human security review remain pending. | Authorized scoped verification after revocation; denial of enumeration and write attempts. | Security and operations |
 | D04 | Critical, writer compatibility | The synthetic fence denied legacy writers. Fenced restore and writer admission are rehearsed on disposable fixtures. Synthetic signed custody, divergence inspection and durable single-use admission passed rehearsal. Authenticated deployed artifact identity, operational fence enforcement and writer fleet verification remain pending. | Mixed-version shutdown drill and recorded process inventory with denial tests. | Operations |
 | D05 | Critical, rollback | The synthetic restore blocks missing post-backup effects and preserves the fence. Signed approval, publication tracking and journal rollback detection are rehearsed with logically separate local signed custody. Independently supervised host restoration and rollback with authenticated provenance remain pending. | Timed drill with no unexplained kobo, missing references or recovery states. | Database and operations |
@@ -62,3 +62,5 @@ See the [KLD-007E deployment trust and supervised host-drill plan](KLD-007E-depl
 See the [KLD-007F checkpoint custody and divergence rehearsal](KLD-007F-checkpoint-custody-divergence.md). Independent operational custody and authorized incident disposition remain pending.
 
 See the [KLD-007G synthetic case-scoped recovery investigation rehearsal](KLD-007G-case-recovery-operator.md). D03 remains open.
+
+See the [KLD-007G durable replay and retention rehearsal](KLD-007G-durable-recovery-replay-retention.md). D02 remains open.

@@ -101,7 +101,7 @@ def verify_gated_attempt_snapshot(ledger, db, organization_id, branch_id, attemp
     return _verify_commit(ledger, db, row, _evidence_payload(row, organization_id))
 
 
-def branch_write_router(ledger):
+def branch_write_router(ledger, *, replay=None):
     router = APIRouter(prefix=PREFIX, include_in_schema=False)
 
     def execute(credentials, organization, branch, capability, operation, *, writer=True):
@@ -129,7 +129,12 @@ def branch_write_router(ledger):
 
         def operation(db, scope, token):
             require_financial_permission(db, token, scope.organization_id, scope.branch_id, Cap.RECOVERY_CHANGE_OWN)
-            if db.execute("SELECT 1 FROM recovery_attempts WHERE id=?", (str(attempt_id),)).fetchone():
+            if replay is not None:
+                retry = replay.lookup(ledger, db, scope, attempt_id, kind=kind, payload=payload)
+                if retry is not None:
+                    return {"id": retry["id"]}
+                replay.require_new(db, attempt_id)
+            elif db.execute("SELECT 1 FROM recovery_attempts WHERE id=?", (str(attempt_id),)).fetchone():
                 try:
                     row, previous = _attempt(db, scope, attempt_id)
                 except RecoveryNotFound:
@@ -144,6 +149,8 @@ def branch_write_router(ledger):
                 (str(attempt_id), scope.branch_id, scope.user_id, kind, payload["reference"],
                  json.dumps({**payload, "_gated": scope.organization_id, "_transaction_id": transaction_id})),
             )
+            if replay is not None:
+                replay.record(ledger, db, scope, attempt_id, kind, payload, transaction_id)
             return {"id": transaction_id}
 
         return execute(credentials, org, branch, capability, operation)
@@ -182,6 +189,14 @@ def branch_write_router(ledger):
     def check(organization_id: str, branch_id: str, attempt_id: UUID,
               credentials: HTTPAuthorizationCredentials = Depends(bearer)):
         def operation(db, scope, token):
+            if replay is not None:
+                def authorize_kind(kind):
+                    require_financial_permission(db, token, scope.organization_id, scope.branch_id, OPERATIONS[kind])
+
+                retry = replay.lookup(ledger, db, scope, attempt_id, authorize_kind=authorize_kind)
+                if retry is None:
+                    raise RecoveryConflict()
+                return retry
             row, payload = _attempt(db, scope, attempt_id)
             require_financial_permission(db, token, scope.organization_id, scope.branch_id, OPERATIONS[row["kind"]])
             return _verify_commit(ledger, db, row, payload)

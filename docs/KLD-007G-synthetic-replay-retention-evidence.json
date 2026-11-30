@@ -1,0 +1,72 @@
+{
+  "all_financial_types_replay_archived_commitment_without_active_payload": {
+    "archived_financial_types": 3,
+    "changed_payloads_denied": true,
+    "ledger_and_journal_counts": [
+      2,
+      1,
+      1,
+      3,
+      3
+    ],
+    "original_ids_returned": true
+  },
+  "crash_boundaries": [
+    "after mutation before replay guard",
+    "after guard before SQLite commit",
+    "after SQLite commit before response"
+  ],
+  "restored_registry_requires_current_independent_history": {
+    "archived_retry_returned_original": true,
+    "backup_preserved": true,
+    "balance_kobo": 7498,
+    "post_backup_effect_blocked": true
+  },
+  "scope": "disposable synthetic financial operations and local custody simulation",
+  "tests_executed": [
+    {
+      "name": "test_all_financial_types_replay_archived_commitment_without_active_payload",
+      "result": "passed"
+    },
+    {
+      "name": "test_archival_faults_leave_guard_and_active_evidence_in_place",
+      "result": "passed"
+    },
+    {
+      "name": "test_archive_and_guard_corruption_fail_closed",
+      "result": "passed"
+    },
+    {
+      "name": "test_archive_verification_serializes_with_deletion_and_new_post",
+      "result": "passed"
+    },
+    {
+      "name": "test_financial_failures_and_read_only_lookup_have_no_effect",
+      "result": "passed"
+    },
+    {
+      "name": "test_held_unresolved_and_legacy_cleanup_cannot_remove_or_relabel",
+      "result": "passed"
+    },
+    {
+      "name": "test_process_termination_before_commit_and_after_lost_response",
+      "result": "passed"
+    },
+    {
+      "name": "test_restored_registry_requires_current_independent_history",
+      "result": "passed"
+    },
+    {
+      "name": "test_retries_race_with_archive_and_conflicting_payloads",
+      "result": "passed"
+    },
+    {
+      "name": "test_scope_live_revocation_and_unissued_uuid_fail_closed",
+      "result": "passed"
+    },
+    {
+      "name": "test_two_processes_cannot_publish_same_archive",
+      "result": "passed"
+    }
+  ]
+}
