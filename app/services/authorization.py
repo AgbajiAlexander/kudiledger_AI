@@ -86,7 +86,7 @@ def organization_owner(db, user_id, organization_id):
         raise PermissionError("Access denied for this organization")
 
 
-def require_branch_permission(db, user_id, organization_id, branch_id, permission):
+def branch_role(db, user_id, organization_id, branch_id):
     if not has_scope_schema(db):
         raise PermissionError("Access denied for this branch")
     row = db.execute(
@@ -97,14 +97,24 @@ def require_branch_permission(db, user_id, organization_id, branch_id, permissio
                               AND default_branch.is_default = 1 AND legacy.user_id = m.user_id
                               AND legacy.role = 'OWNER'
                         ) THEN 'OWNER'
-                        WHEN m.role = 'MEMBER' THEN a.role END AS role
+                        WHEN m.role = 'MEMBER' AND a.role IN ('MANAGER', 'CASHIER', 'ACCOUNTANT')
+                             THEN a.role END AS role
            FROM branches b
+           JOIN organizations o ON o.id = b.organization_id
+           JOIN businesses ledger ON ledger.id = b.id
            JOIN organization_memberships m ON m.organization_id = b.organization_id AND m.user_id = ?
            LEFT JOIN branch_assignments a ON a.organization_id = b.organization_id
                  AND a.branch_id = b.id AND a.user_id = m.user_id
            WHERE b.organization_id = ? AND b.id = ?""",
         (user_id, organization_id, branch_id),
     ).fetchone()
-    if row is None or permission not in ROLE_PERMISSIONS.get(row["role"], ()):
+    if row is None or row["role"] not in ROLE_PERMISSIONS:
         raise PermissionError("Access denied for this branch")
     return row["role"]
+
+
+def require_branch_permission(db, user_id, organization_id, branch_id, permission):
+    role = branch_role(db, user_id, organization_id, branch_id)
+    if permission not in ROLE_PERMISSIONS[role]:
+        raise PermissionError("Access denied for this branch")
+    return role
