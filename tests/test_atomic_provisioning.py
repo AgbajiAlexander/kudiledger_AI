@@ -47,12 +47,20 @@ def install_test_fence(db):
             or db.execute("PRAGMA integrity_check").fetchone()[0] != "ok"
             or db.execute("PRAGMA foreign_key_check").fetchone() is not None):
         raise ValueError("Catch-up and reconciliation must precede the test fence")
-    for index, table in enumerate(sorted(protected_rows(db))):
+    for statement in fence_ddl(protected_rows(db)).values():
+        db.execute(statement)
+
+
+def fence_ddl(tables):
+    statements = {}
+    for index, table in enumerate(sorted(tables)):
         for action in ("INSERT", "UPDATE", "DELETE"):
-            db.execute(f"""CREATE TRIGGER test_epoch_{index}_{action}
+            name = f"test_epoch_{index}_{action}"
+            statements[name] = f"""CREATE TRIGGER {name}
                 BEFORE {action} ON "{table}"
                 WHEN {CAPABILITY}() IS NOT 1
-                BEGIN SELECT RAISE(ABORT, 'Incompatible writer'); END""")
+                BEGIN SELECT RAISE(ABORT, 'Incompatible writer'); END"""
+    return statements
 
 
 class TestAtomicProvisioning(unittest.TestCase):
