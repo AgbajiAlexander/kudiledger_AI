@@ -6,6 +6,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from app.api.branch_writes import Customer, EVIDENCE_MODELS, OPERATIONS, _save_authorized
 from app.conversation.durable import _file_digest, _timestamp
 from app.conversation.engine import DispatchOutcome, State, _hash
+from app.conversation.parser import expense_description
 from app.db.ledger import from_kobo
 from app.services.financial_authorization import FinancialCapability as Cap
 from app.services.financial_authorization import require_financial_permission
@@ -157,15 +158,10 @@ class ConversationLedgerFixture:
 
     def _confirmed(self, db, credential, route, message, *, posting=False):
         stream, allowed = self.conversation._authorization(db, credential, route)
-        reservation = self.conversation._reservation(db, stream, message)
+        reservation, draft, expires = self._reservation_draft(db, stream, route, message)
         if reservation is None:
             return None, None
-        receipt = self.conversation._receipt(db, stream, message)
-        draft, expires = self.conversation._draft(db, stream, route, reservation["draft_id"],
-                                                  State.CONFIRMED.value, reservation["reserved_at"])
-        expected = str(uuid5(NAMESPACE_URL, "kudiledger:confirmed:v1:" + draft.commitment))
-        if (draft.intent not in allowed or draft.missing or receipt["draft_id"] != draft.id
-                or reservation["request_id"] != expected or reservation["commitment"] != draft.commitment):
+        if draft.intent not in allowed:
             raise PermissionError("Confirmed reservation unavailable")
         if posting:
             current = db.execute("SELECT draft_id,state FROM current WHERE stream=?", (stream,)).fetchone()
@@ -176,14 +172,32 @@ class ConversationLedgerFixture:
         self.conversation._check_customer(draft, self.conversation._disclosure_directory(db, route))
         return reservation, draft
 
+    def _reservation_draft(self, db, stream, route, message):
+        reservation = self.conversation._reservation(db, stream, message)
+        if reservation is None:
+            return None, None, None
+        receipt = self.conversation._receipt(db, stream, message)
+        draft, expires = self.conversation._draft(db, stream, route, reservation["draft_id"],
+                                                  State.CONFIRMED.value, reservation["reserved_at"])
+        expected = str(uuid5(NAMESPACE_URL, "kudiledger:confirmed:v1:" + draft.commitment))
+        if (draft.missing or receipt is None or receipt["draft_id"] != draft.id
+                or reservation["request_id"] != expected or reservation["commitment"] != draft.commitment):
+            raise PermissionError("Confirmed reservation unavailable")
+        return reservation, draft, expires
+
     @staticmethod
     def _payload(draft):
         data = dict(draft.fields)
         kind = draft.intent
         if kind == "customer":
             return Customer(name=data["name"].strip())
-        if kind == "expense" and not data.get("description"):
-            return None
+        if kind == "expense":
+            if not data.get("description"):
+                return None  # Retained incomplete reservations from older synthetic fixtures.
+            if expense_description(data["description"]) != data["description"]:
+                raise ValueError("Expense description conflicts")
+            if data["category"].casefold() not in {"fuel", "transport", "rent", "supplies"}:
+                raise ValueError("Expense category conflicts")
         money = ("total", "paid") if kind == "sale" else ("amount",)
         values = {}
         for field in money:

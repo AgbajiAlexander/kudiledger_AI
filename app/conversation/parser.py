@@ -2,6 +2,7 @@
 
 import re
 from dataclasses import dataclass
+from unicodedata import category
 
 from app.db.ledger import to_kobo
 
@@ -34,6 +35,15 @@ class Parsed:
     missing: tuple = ()
 
 
+def expense_description(value):
+    description = value.strip()
+    if not 3 <= len(description) <= 500 or any(
+        category(char).startswith("C") or category(char) in {"Zl", "Zp"} for char in value
+    ):
+        raise ValueError("Use a single-line description with 3 to 500 characters")
+    return description
+
+
 def parse(text):
     reference = REFERENCE.search(text)
     body = (text[:reference.start()] if reference else text).strip().removesuffix(".")
@@ -59,7 +69,8 @@ def parse(text):
             raise ValueError("invalid_amount")
         if reference:
             fields["reference"] = reference[1]
-        return Parsed(intent, tuple(fields.items()), () if reference else ("reference",))
+        missing = ("description",) if intent == "expense" else ()
+        return Parsed(intent, tuple(fields.items()), missing if reference else (*missing, "reference"))
     if re.fullmatch(r"(?:add|create) customer", body, re.I):
         return Parsed("customer", (), ("name",))
     if re.fullmatch(rf"(?:{NAME} )?(?:paid|pay|don pay)(?: me)? for (?:her|his|their) debt", body, re.I):
