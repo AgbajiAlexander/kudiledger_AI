@@ -22,9 +22,12 @@ from contextlib import contextmanager
 from unittest.mock import patch
 from tests import durable_admission_journal as journal
 from tests import signed_admission_harness as trust
+from tests.checkpoint_custody import CustodyAuthority, CustodyTrust
 
 request = json.load(sys.stdin)
-store = journal.DecisionRegistry(Path(request['root']), request['journal_id'])
+root = Path(request['root'])
+custody = CustodyAuthority(root, CustodyTrust(request['journal_id'], bytes.fromhex(request['custody_key'])))
+store = journal.DecisionRegistry(root, request['journal_id'], custody)
 keys = {key: trust.TrustedKey(name, role, bytes.fromhex(der))
         for key, name, role, der in request['keys']}
 wire = trust.canonical(request['envelope'])
@@ -48,6 +51,10 @@ def stop_before_journal_commit(path, **kwargs):
         if path == store.journal and phase == 'checkpoint_ahead':
             os._exit(35)
 try:
+    if phase == 'before_custody':
+        custody.advance = lambda *args, **kwargs: os._exit(36)
+    if phase == 'custody_preparing':
+        custody._accept = lambda *args, **kwargs: os._exit(37)
     with patch.object(journal, '_connect', stop_before_journal_commit), patch.object(store, '_append', interrupted if phase == 'in_transaction' else original):
         store._reserve_verified(claims, trust.sha(request['envelope']), trust.sha('verified test keys'),
                                 request['now'])
@@ -75,7 +82,7 @@ class TestDurableAdmissionJournal(unittest.TestCase):
         self.store = self.fx.registry
 
     def reopen(self):
-        return journal.DecisionRegistry(self.store.root, self.store.journal_id)
+        return journal.DecisionRegistry(self.store.root, self.store.journal_id, self.store.custody)
 
     def envelope(self):
         return self.fx.signed()
@@ -91,6 +98,7 @@ class TestDurableAdmissionJournal(unittest.TestCase):
     def child(self, envelope, phase):
         data = {"root": str(self.store.root), "journal_id": self.store.journal_id, "policy": self.fx.context,
                 "now": signed.NOW, "envelope": envelope, "phase": phase,
+                "custody_key": self.store.custody.trust.public_der.hex(),
                 "keys": [(key, item.authority, item.role, item.public_der.hex()) for key, item in self.fx.keys.items()]}
         child = subprocess.Popen([sys.executable, "-c", CHILD], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, text=True)
@@ -119,7 +127,8 @@ class TestDurableAdmissionJournal(unittest.TestCase):
 
     def test_actual_process_termination_before_and_after_durable_commit(self):
         for phase, status in (("before_verify", 30), ("before_consume", 31), ("in_transaction", 32),
-                              ("after_consume", 33), ("after_restoring", 34)):
+                              ("after_consume", 33), ("after_restoring", 34),
+                              ("before_custody", 36), ("custody_preparing", 37)):
             with self.subTest(phase=phase):
                 envelope = self.envelope()
                 child = self.child(envelope, phase)
@@ -127,7 +136,7 @@ class TestDurableAdmissionJournal(unittest.TestCase):
                 self.assertEqual(child.returncode, status, err)
                 case = envelope["claims"]["case_id"]
                 states = [r[2] for r in self.reopen().export()["events"] if r[1] == case]
-                if status < 33:
+                if status in (30, 31, 32, 36, 37):
                     self.assertEqual(states, [])
                     self.reserve(envelope)
                 else:
@@ -165,7 +174,7 @@ class TestDurableAdmissionJournal(unittest.TestCase):
             self.reopen().export()
         self.store.anchor.write_bytes(custody)
         with self.assertRaisesRegex(journal.TrustRejected, "journal_identity_mismatch"):
-            journal.DecisionRegistry(self.store.root, str(uuid4())).export()
+            journal.DecisionRegistry(self.store.root, str(uuid4()), self.store.custody).export()
         with self.assertRaisesRegex(journal.TrustRejected, "replayed_decision"):
             self.reserve(envelope)
 

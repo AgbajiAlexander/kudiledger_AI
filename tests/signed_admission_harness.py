@@ -3,16 +3,13 @@
 import hashlib
 import json
 import re
-import shutil
-import subprocess
 from dataclasses import dataclass
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from uuid import UUID
 
 from app.operations.mapping_catchup import fingerprint
 from app.operations.tenant_readiness import verify_tenant_readiness
 from tests import fence_restore_harness as restore
+from tests.admission_crypto import SPKI_ED25519, openssl, verify_signature
 from tests.durable_admission_journal import TrustRejected, canonical, reconciliation_binding, sha
 
 
@@ -25,7 +22,6 @@ LABEL_FIELDS = {"purpose", "operation", "environment", "repository", "backup_id"
 DYNAMIC = {"case_id", "approval_id", "issued_at", "expires_at"}
 CLAIMS = HEX_FIELDS | LABEL_FIELDS | DYNAMIC | {"version", "revision", "epoch", "versions", "capture_sequence"}
 SIGNATURE_FIELDS = {"key_id", "authority", "role", "algorithm", "signature"}
-SPKI_ED25519 = bytes.fromhex("302a300506032b6570032100")
 MAX_LIFETIME = 300
 MAX_CLOCK_SKEW = 15
 SYNTHETIC_OPERATION = {
@@ -102,20 +98,6 @@ def signature_message(claims, metadata):
     return b"KudiLedger synthetic admission evidence v1\x00" + canonical({"claims": claims, **metadata})
 
 
-def openssl(*args):
-    binary = shutil.which("openssl")
-    if binary is None and (git := shutil.which("git")):
-        bundled = Path(git).resolve().parent.parent / "mingw64" / "bin" / "openssl.exe"
-        if bundled.is_file():
-            binary = str(bundled)
-    if binary is None:
-        raise TrustRejected("openssl_unavailable")
-    try:
-        return subprocess.run([binary, *map(str, args)], capture_output=True, timeout=15, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        raise TrustRejected("openssl_unavailable") from None
-
-
 @dataclass(frozen=True)
 class TrustedKey:
     authority: str
@@ -124,15 +106,9 @@ class TrustedKey:
     revoked: bool = False
 
 
-def _verify_signature(key, message, signature):
-    with TemporaryDirectory(prefix="kld-ed25519-verify-") as folder:
-        root = Path(folder)
-        public, data, signed = (root / name for name in ("public.der", "message", "signature"))
-        public.write_bytes(key.public_der)
-        data.write_bytes(message)
-        signed.write_bytes(signature)
-        return openssl("pkeyutl", "-verify", "-pubin", "-inkey", public, "-keyform", "DER",
-                       "-rawin", "-in", data, "-sigfile", signed).returncode == 0
+def custody_target_id(registry):
+    key_digest = hashlib.sha256(registry.custody.trust.public_der).hexdigest()
+    return f"synthetic-{registry.journal_id}-{key_digest}"
 
 
 class SignedAdmission:
@@ -161,6 +137,8 @@ class SignedAdmission:
             raise TrustRejected("approval_outside_time_policy")
         if canonical({k: v for k, v in claims.items() if k not in DYNAMIC}) != self.expected:
             raise TrustRejected("admission_policy_mismatch")
+        if claims["target_id"] != custody_target_id(self.registry):
+            raise TrustRejected("custody_target_mismatch")
         roles = set()
         for entry in signatures:
             key = self.trust.get(entry["key_id"])
@@ -169,7 +147,7 @@ class SignedAdmission:
             if (key.role != entry["role"] or key.authority != entry["authority"] or key.role in roles):
                 raise TrustRejected("wrong_or_duplicate_role")
             metadata = {k: v for k, v in entry.items() if k != "signature"}
-            if not _verify_signature(key, signature_message(claims, metadata), bytes.fromhex(entry["signature"])):
+            if not verify_signature(key.public_der, signature_message(claims, metadata), bytes.fromhex(entry["signature"])):
                 raise TrustRejected("invalid_signature")
             roles.add(key.role)
         if roles != ROLES:
