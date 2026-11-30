@@ -1,7 +1,7 @@
 ﻿import json
 from uuid import uuid4
 
-from app.services.recovery import RecoveryConflict, RecoveryLedger, RecoveryNotFound
+from app.services.recovery import LEGACY_PAYLOAD, RecoveryConflict, RecoveryLedger, RecoveryNotFound
 
 
 class PilotLedger(RecoveryLedger):
@@ -82,10 +82,10 @@ class PilotLedger(RecoveryLedger):
             db.execute("BEGIN")
             self._operator(db, token, business_id)
             rows = db.execute(
-                """SELECT id, kind, reference, stage, created_at
+                f"""SELECT id, kind, reference, stage, created_at
                    FROM recovery_attempts
                    WHERE business_id = ? AND stage IN ('sending', 'saved', 'conflict')
-                     AND (? IS NULL OR reference = ?)
+                     AND (? IS NULL OR reference = ?) AND ({LEGACY_PAYLOAD})
                    ORDER BY created_at, id LIMIT 100""",
                 (business_id, reference, reference),
             ).fetchall()
@@ -117,7 +117,7 @@ class PilotLedger(RecoveryLedger):
         with self._using_connection(immediate=True) as db:
             operator_id = self._operator(db, token, business_id)
             row = db.execute(
-                "SELECT * FROM recovery_attempts WHERE business_id = ? AND id = ?",
+                f"SELECT * FROM recovery_attempts WHERE business_id = ? AND id = ? AND ({LEGACY_PAYLOAD})",
                 (business_id, attempt_id),
             ).fetchone()
             if row is None:
