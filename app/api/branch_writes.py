@@ -102,6 +102,49 @@ def verify_gated_attempt_snapshot(ledger, db, organization_id, branch_id, attemp
     return _verify_commit(ledger, db, row, _evidence_payload(row, organization_id))
 
 
+def _mutate(ledger, db, branch, kind, data):
+    if kind == "sale":
+        return ledger.record_sale(branch, data["customer_id"], data["reference"], data["total"],
+                                  data["paid"], confirmed=data["confirmed"], _db=db)
+    if kind == "repayment":
+        return ledger.record_repayment(branch, data["customer_id"], data["reference"], data["amount"],
+                                       confirmed=data["confirmed"], _db=db)
+    if kind == "expense":
+        return ledger._record_expense(db, branch, data["reference"], data["category"], data["description"],
+                                      data["amount"], data["confirmed"])
+    raise ValueError("Unsupported financial operation")
+
+
+def _save_authorized(ledger, db, scope, attempt_id, kind, payload, *, replay=None, customer_requests=None):
+    if not db.in_transaction:
+        raise PermissionError("A writer transaction is required")
+    if customer_requests is not None:
+        customer_requests.reject_financial_key(db, attempt_id)
+    if replay is not None:
+        retry = replay.lookup(ledger, db, scope, attempt_id, kind=kind, payload=payload)
+        if retry is not None:
+            return {"id": retry["id"]}
+        replay.require_new(db, attempt_id)
+    elif db.execute("SELECT 1 FROM recovery_attempts WHERE id=?", (str(attempt_id),)).fetchone():
+        try:
+            row, previous = _attempt(db, scope, attempt_id)
+        except RecoveryNotFound:
+            raise RecoveryConflict() from None
+        if row["kind"] != kind or {key: previous.get(key) for key in payload} != payload:
+            raise RecoveryConflict()
+        return {"id": _verify_commit(ledger, db, row, previous)["id"]}
+    transaction_id = _mutate(ledger, db, scope.branch_id, kind, payload)
+    db.execute(
+        """INSERT INTO recovery_attempts(id, business_id, user_id, kind, reference, payload, stage)
+           VALUES (?, ?, ?, ?, ?, ?, 'verified')""",
+        (str(attempt_id), scope.branch_id, scope.user_id, kind, payload["reference"],
+         json.dumps({**payload, "_gated": scope.organization_id, "_transaction_id": transaction_id})),
+    )
+    if replay is not None:
+        replay.record(ledger, db, scope, attempt_id, kind, payload, transaction_id)
+    return {"id": transaction_id}
+
+
 def branch_write_router(ledger, *, replay=None, customer_requests=None):
     router = APIRouter(prefix=PREFIX, include_in_schema=False)
 
@@ -123,38 +166,15 @@ def branch_write_router(ledger, *, replay=None, customer_requests=None):
         except ValueError:
             raise HTTPException(status_code=400, detail="Financial request rejected") from None
 
-    def save(credentials, org, branch, attempt_id, kind, request, mutation):
+    def save(credentials, org, branch, attempt_id, kind, request):
         capability = OPERATIONS[kind]
         payload = request.model_dump()
         payload["reference"] = payload["reference"].strip()
 
         def operation(db, scope, token):
             require_financial_permission(db, token, scope.organization_id, scope.branch_id, Cap.RECOVERY_CHANGE_OWN)
-            if customer_requests is not None:
-                customer_requests.reject_financial_key(db, attempt_id)
-            if replay is not None:
-                retry = replay.lookup(ledger, db, scope, attempt_id, kind=kind, payload=payload)
-                if retry is not None:
-                    return {"id": retry["id"]}
-                replay.require_new(db, attempt_id)
-            elif db.execute("SELECT 1 FROM recovery_attempts WHERE id=?", (str(attempt_id),)).fetchone():
-                try:
-                    row, previous = _attempt(db, scope, attempt_id)
-                except RecoveryNotFound:
-                    raise RecoveryConflict() from None
-                if row["kind"] != kind or {key: previous.get(key) for key in payload} != payload:
-                    raise RecoveryConflict()
-                return {"id": _verify_commit(ledger, db, row, previous)["id"]}
-            transaction_id = mutation(db, scope.branch_id, payload)
-            db.execute(
-                """INSERT INTO recovery_attempts(id, business_id, user_id, kind, reference, payload, stage)
-                   VALUES (?, ?, ?, ?, ?, ?, 'verified')""",
-                (str(attempt_id), scope.branch_id, scope.user_id, kind, payload["reference"],
-                 json.dumps({**payload, "_gated": scope.organization_id, "_transaction_id": transaction_id})),
-            )
-            if replay is not None:
-                replay.record(ledger, db, scope, attempt_id, kind, payload, transaction_id)
-            return {"id": transaction_id}
+            return _save_authorized(ledger, db, scope, attempt_id, kind, payload,
+                                    replay=replay, customer_requests=customer_requests)
 
         return execute(credentials, org, branch, capability, operation)
 
@@ -178,26 +198,17 @@ def branch_write_router(ledger, *, replay=None, customer_requests=None):
     @router.post("/sales", status_code=201)
     def sale(organization_id: str, branch_id: str, attempt_id: UUID, payload: Sale,
              credentials: HTTPAuthorizationCredentials = Depends(bearer)):
-        return save(credentials, organization_id, branch_id, attempt_id, "sale", payload,
-                    lambda db, branch, data: ledger.record_sale(
-                        branch, data["customer_id"], data["reference"], data["total"],
-                        data["paid"], confirmed=data["confirmed"], _db=db))
+        return save(credentials, organization_id, branch_id, attempt_id, "sale", payload)
 
     @router.post("/repayments", status_code=201)
     def repayment(organization_id: str, branch_id: str, attempt_id: UUID, payload: Repayment,
                   credentials: HTTPAuthorizationCredentials = Depends(bearer)):
-        return save(credentials, organization_id, branch_id, attempt_id, "repayment", payload,
-                    lambda db, branch, data: ledger.record_repayment(
-                        branch, data["customer_id"], data["reference"], data["amount"],
-                        confirmed=data["confirmed"], _db=db))
+        return save(credentials, organization_id, branch_id, attempt_id, "repayment", payload)
 
     @router.post("/expenses", status_code=201)
     def expense(organization_id: str, branch_id: str, attempt_id: UUID, payload: Expense,
                 credentials: HTTPAuthorizationCredentials = Depends(bearer)):
-        return save(credentials, organization_id, branch_id, attempt_id, "expense", payload,
-                    lambda db, branch, data: ledger._record_expense(
-                        db, branch, data["reference"], data["category"], data["description"],
-                        data["amount"], data["confirmed"]))
+        return save(credentials, organization_id, branch_id, attempt_id, "expense", payload)
 
     @router.get("/recovery/{attempt_id}")
     def check(organization_id: str, branch_id: str, attempt_id: UUID,
