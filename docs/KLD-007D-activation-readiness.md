@@ -45,10 +45,10 @@ All entries are **Open**. CI success supplies synthetic evidence only.
 
 | ID | Severity and subsystem | Gap and required remediation | Acceptance and evidence | Responsible role |
 | --- | --- | --- | --- | --- |
-| D01 | Critical, mappings | v2/v3 lack approved catch-up for unmapped businesses. Ship audited additive backfill using historical grants. | Verified backups, no drift or missing mappings, and reviewed exact-kobo reconciliation. | Database and security |
+| D01 | Critical, mappings | Synthetic v2/v3 catch-up and atomic provisioning are rehearsed. Operational ownership approval and mapping reconciliation remain pending. | Verified backups, no drift or missing mappings, and reviewed exact-kobo reconciliation. | Database and security |
 | D02 | Critical, recovery retention | Archived UUIDs could lose replay association. Approve retention and design durable scoped replay lookup. | Late retry, archive/restore, tamper and concurrent no-duplicate tests. | Product, privacy and ledger |
 | D03 | Critical, operator trust | Offline helper trusts its caller. Add named case-bounded approval and immutable access audit. | Authorized scoped verification after revocation; denial of enumeration and write attempts. | Security and operations |
-| D04 | Critical, writer compatibility | Older clients can bypass invariants. Enforce and verify single compatible writer fleet. | Mixed-version shutdown drill and recorded process inventory with denial tests. | Operations |
+| D04 | Critical, writer compatibility | The synthetic fence denied legacy writers. An approved operational fence, restore path and single compatible writer fleet are pending. | Mixed-version shutdown drill and recorded process inventory with denial tests. | Operations |
 | D05 | Critical, rollback | Post-backup transactions need reconciliation. Rehearse approved host restoration and compatible rollback. | Timed drill with no unexplained kobo, missing references or recovery states. | Database and operations |
 | D06 | High, customer replay | Duplicate customer creation is possible after loss. Define scoped idempotency or safe explicit reconciliation. | Concurrent/restart/lost-response tests without merged customer histories. | Product and ledger |
 | D07 | High, staff visibility | Field and role visibility policy remains provisional. Approve minimal projections and role access. | Signed field policy and end-to-end denial matrix. | Product and security |

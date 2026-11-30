@@ -7,7 +7,7 @@ from contextlib import closing
 from pathlib import Path
 
 from app.operations.migration_reconciliation import _open_snapshot
-from app.services.authorization import has_scope_schema
+from app.services.authorization import recognized_scope_versions
 
 
 CHECKS = {
@@ -54,16 +54,7 @@ CHECKS = {
 
 
 def _known_schema(db):
-    if not has_scope_schema(db):
-        return False
-    versions = [row[0] for row in db.execute("SELECT version FROM kudiledger_schema_versions ORDER BY version")]
-    required = {
-        (1,): set(),
-        (1, 2): {"staff_invitations", "staff_invitation_branches", "staff_invitation_audit"},
-        (1, 2, 3): {"staff_invitations", "staff_invitation_branches", "staff_invitation_audit", "staff_permission_audit"},
-    }.get(tuple(versions))
-    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
-    return required is not None and required <= tables
+    return bool(recognized_scope_versions(db))
 
 
 def verify_tenant_readiness(snapshot):
