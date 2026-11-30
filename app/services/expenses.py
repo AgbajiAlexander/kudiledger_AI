@@ -53,7 +53,12 @@ class ExpenseLedger(StatementLedger):
         category, description, amount_naira, confirmed=False, *, _db=None
     ):
         self._authorize(token, business_id, _db=_db)
+        with self._using_connection(_db, immediate=True) as db:
+            if _db is None:
+                self._authorize(token, business_id, _db=db)
+            return self._record_expense(db, business_id, reference, category, description, amount_naira, confirmed)
 
+    def _record_expense(self, db, business_id, reference, category, description, amount_naira, confirmed):
         if confirmed is not True:
             raise ValueError("Expense requires confirmation")
 
@@ -75,28 +80,17 @@ class ExpenseLedger(StatementLedger):
 
         expense_id = str(uuid4())
 
-        with self._using_connection(_db, immediate=True) as db:
-            if _db is None:
-                self._authorize(token, business_id, _db=db)
-            try:
-                db.execute(
-                    """INSERT INTO expenses
-                       (id, business_id, expense_reference,
-                        category, description, amount_kobo)
-                       VALUES (?, ?, ?, ?, ?, ?)""",
-                    (
-                        expense_id,
-                        business_id,
-                        reference.strip(),
-                        category.strip(),
-                        description.strip(),
-                        amount,
-                    ),
-                )
-            except sqlite3.IntegrityError as error:
-                if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
-                    raise ValueError("Duplicate expense reference") from None
-                raise
+        try:
+            db.execute(
+                """INSERT INTO expenses
+                   (id, business_id, expense_reference, category, description, amount_kobo)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (expense_id, business_id, reference.strip(), category.strip(), description.strip(), amount),
+            )
+        except sqlite3.IntegrityError as error:
+            if error.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_UNIQUE:
+                raise ValueError("Duplicate expense reference") from None
+            raise
 
         return expense_id
 

@@ -62,7 +62,8 @@ class RecoveryLedger(ReportLedger):
     def _get_attempt(db, attempt_id, business_id, user_id):
         row = db.execute(
             """SELECT * FROM recovery_attempts
-               WHERE id = ? AND business_id = ? AND user_id = ?""",
+               WHERE id = ? AND business_id = ? AND user_id = ?
+                 AND json_type(payload, '$._gated') IS NULL""",
             (attempt_id, business_id, user_id),
         ).fetchone()
         if row is None:
@@ -76,6 +77,7 @@ class RecoveryLedger(ReportLedger):
             rows = db.execute(
                 """SELECT id, kind, reference, stage, created_at
                    FROM recovery_attempts WHERE business_id = ? AND user_id = ?
+                     AND json_type(payload, '$._gated') IS NULL
                    ORDER BY created_at DESC, rowid DESC""",
                 (business_id, user_id),
             ).fetchall()
@@ -215,6 +217,7 @@ class RecoveryLedger(ReportLedger):
                 """DELETE FROM recovery_attempts WHERE id IN (
                        SELECT id FROM recovery_attempts
                        WHERE business_id = ? AND user_id = ? AND stage = 'verified'
+                         AND json_type(payload, '$._gated') IS NULL
                        ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET 10
                    )""",
                 (business_id, user_id),
