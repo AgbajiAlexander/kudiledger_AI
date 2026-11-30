@@ -44,16 +44,32 @@ CHECKS = {
         WHERE b.id IS NULL OR m.user_id IS NULL OR u.id IS NULL""",
     "cross_organization_assignments": """SELECT count(*) FROM branch_assignments a
         JOIN branches b ON b.id = a.branch_id WHERE b.organization_id <> a.organization_id""",
+    "duplicate_branch_assignments": """SELECT count(*) FROM (
+        SELECT organization_id, branch_id, user_id FROM branch_assignments
+        GROUP BY organization_id, branch_id, user_id HAVING count(*) > 1)""",
     "nonstaff_assignments": """SELECT count(*) FROM branch_assignments a
         JOIN organization_memberships m ON m.organization_id = a.organization_id AND m.user_id = a.user_id
         WHERE m.role <> 'MEMBER' OR a.role NOT IN ('MANAGER', 'CASHIER', 'ACCOUNTANT')""",
 }
 
 
+def _known_schema(db):
+    if not has_scope_schema(db):
+        return False
+    versions = [row[0] for row in db.execute("SELECT version FROM kudiledger_schema_versions ORDER BY version")]
+    required = {
+        (1,): set(),
+        (1, 2): {"staff_invitations", "staff_invitation_branches", "staff_invitation_audit"},
+        (1, 2, 3): {"staff_invitations", "staff_invitation_branches", "staff_invitation_audit", "staff_permission_audit"},
+    }.get(tuple(versions))
+    tables = {row[0] for row in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+    return required is not None and required <= tables
+
+
 def verify_tenant_readiness(snapshot):
     with closing(_open_snapshot(snapshot)) as db:
         try:
-            ready_schema = has_scope_schema(db)
+            ready_schema = _known_schema(db)
         except PermissionError:
             ready_schema = False
         counts = {"businesses": db.execute("SELECT count(*) FROM businesses").fetchone()[0]}

@@ -1,0 +1,151 @@
+{
+  "assessed_baseline": "dfd2c525b0f4758138b780cbb0857fd5532d949a",
+  "data": "synthetic",
+  "mapping": {
+    "counts": {
+      "branch_assignments": 3,
+      "branches": 3,
+      "businesses": 3,
+      "organizations": 2
+    },
+    "issues": {
+      "conflicting_branches": 0,
+      "cross_organization_assignments": 0,
+      "duplicate_branch_assignments": 0,
+      "duplicate_branch_ids": 0,
+      "foreign_key_violations": 0,
+      "legacy_owner_drift": 0,
+      "legacy_owners_on_nondefault_branches": 0,
+      "nonstaff_assignments": 0,
+      "organization_owner_drift": 0,
+      "organizations_without_effective_owner": 0,
+      "orphaned_assignments": 0,
+      "unmapped_businesses": 0,
+      "wrong_default_counts": 0
+    },
+    "passed": true,
+    "schema_ready": true,
+    "sqlite_integrity": true
+  },
+  "post_backup_missing_expenses": 1,
+  "restored": {
+    "audits": {
+      "account_security_audit": 0,
+      "recovery_operator_audit": 1
+    },
+    "financial": {
+      "debt_adjustments": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "delta_kobo": -1
+        }
+      },
+      "expenses": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "amount_kobo": 101
+        }
+      },
+      "repayments": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "amount_kobo": 501
+        }
+      },
+      "sale_reversals": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "amount_kobo": 1001
+        }
+      },
+      "sales": {
+        "records": 4,
+        "scoped_references": 4,
+        "totals_kobo": {
+          "paid_kobo": 2001,
+          "total_kobo": 13004
+        }
+      }
+    },
+    "legacy_businesses": 3,
+    "recovery": {
+      "by_stage": {
+        "prepared": 1,
+        "rejected": 1,
+        "verified": 2
+      },
+      "records": 4
+    },
+    "staff_audit_counts": {
+      "staff_invitation_audit": 2,
+      "staff_permission_audit": 1
+    }
+  },
+  "schema_versions_tested": [
+    1,
+    2,
+    3
+  ],
+  "snapshot": {
+    "audits": {
+      "account_security_audit": 0,
+      "recovery_operator_audit": 1
+    },
+    "financial": {
+      "debt_adjustments": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "delta_kobo": -1
+        }
+      },
+      "expenses": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "amount_kobo": 101
+        }
+      },
+      "repayments": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "amount_kobo": 501
+        }
+      },
+      "sale_reversals": {
+        "records": 1,
+        "scoped_references": 1,
+        "totals_kobo": {
+          "amount_kobo": 1001
+        }
+      },
+      "sales": {
+        "records": 4,
+        "scoped_references": 4,
+        "totals_kobo": {
+          "paid_kobo": 2001,
+          "total_kobo": 13004
+        }
+      }
+    },
+    "legacy_businesses": 3,
+    "recovery": {
+      "by_stage": {
+        "prepared": 1,
+        "rejected": 1,
+        "verified": 2
+      },
+      "records": 4
+    },
+    "staff_audit_counts": {
+      "staff_invitation_audit": 1,
+      "staff_permission_audit": 1
+    }
+  },
+  "staff_activation": "NO-GO"
+}

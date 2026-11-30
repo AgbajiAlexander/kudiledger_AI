@@ -45,6 +45,31 @@ class Expense(FinancialRequest):
     description: str = Field(min_length=3, max_length=500)
 
 
+EVIDENCE_MODELS = {"sale": Sale, "repayment": Repayment, "expense": Expense}
+
+
+def _evidence_payload(row, organization_id):
+    try:
+        payload = json.loads(row["payload"])
+    except (ValueError, TypeError):
+        raise RecoveryConflict() from None
+    if not isinstance(payload, dict):
+        raise RecoveryConflict()
+    if payload.get("_gated") != organization_id:
+        raise RecoveryNotFound()
+    try:
+        transaction_id = payload.pop("_transaction_id", None)
+        if not isinstance(transaction_id, str) or str(UUID(transaction_id)) != transaction_id:
+            raise ValueError()
+        payload.pop("_gated")
+        request = EVIDENCE_MODELS[row["kind"]].model_validate(payload)
+        if not request.confirmed or request.reference != row["reference"]:
+            raise ValueError()
+    except (ValueError, KeyError):
+        raise RecoveryConflict() from None
+    return {**payload, "_transaction_id": transaction_id}
+
+
 def _attempt(db, scope, attempt_id):
     row = db.execute(
         "SELECT * FROM recovery_attempts WHERE id=? AND business_id=? AND user_id=? AND stage='verified'",
@@ -52,10 +77,7 @@ def _attempt(db, scope, attempt_id):
     ).fetchone()
     if row is None:
         raise RecoveryNotFound()
-    payload = json.loads(row["payload"])
-    if payload.get("_gated") != scope.organization_id:
-        raise RecoveryNotFound()
-    return row, payload
+    return row, _evidence_payload(row, scope.organization_id)
 
 
 def _verify_commit(ledger, db, row, payload):
@@ -76,10 +98,7 @@ def verify_gated_attempt_snapshot(ledger, db, organization_id, branch_id, attemp
     ).fetchone()
     if row is None:
         raise RecoveryNotFound()
-    payload = json.loads(row["payload"])
-    if payload.get("_gated") != organization_id:
-        raise RecoveryNotFound()
-    return _verify_commit(ledger, db, row, payload)
+    return _verify_commit(ledger, db, row, _evidence_payload(row, organization_id))
 
 
 def branch_write_router(ledger):

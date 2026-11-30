@@ -5,6 +5,11 @@ from uuid import uuid4
 from app.db.ledger import to_kobo
 from app.services.reports import ReportLedger
 
+# Malformed journal records are quarantined from legacy workflows.
+LEGACY_PAYLOAD = """CASE WHEN json_valid(payload)
+    THEN json_type(payload) = 'object' AND json_type(payload, '$._gated') IS NULL
+    ELSE 0 END"""
+
 
 class RecoveryNotFound(Exception):
     pass
@@ -61,9 +66,9 @@ class RecoveryLedger(ReportLedger):
     @staticmethod
     def _get_attempt(db, attempt_id, business_id, user_id):
         row = db.execute(
-            """SELECT * FROM recovery_attempts
+            f"""SELECT * FROM recovery_attempts
                WHERE id = ? AND business_id = ? AND user_id = ?
-                 AND json_type(payload, '$._gated') IS NULL""",
+                 AND ({LEGACY_PAYLOAD})""",
             (attempt_id, business_id, user_id),
         ).fetchone()
         if row is None:
@@ -75,9 +80,9 @@ class RecoveryLedger(ReportLedger):
             db.execute("BEGIN")
             user_id = self._membership(token, business_id, _db=db)["user_id"]
             rows = db.execute(
-                """SELECT id, kind, reference, stage, created_at
+                f"""SELECT id, kind, reference, stage, created_at
                    FROM recovery_attempts WHERE business_id = ? AND user_id = ?
-                     AND json_type(payload, '$._gated') IS NULL
+                     AND ({LEGACY_PAYLOAD})
                    ORDER BY created_at DESC, rowid DESC""",
                 (business_id, user_id),
             ).fetchall()
@@ -214,10 +219,10 @@ class RecoveryLedger(ReportLedger):
             # Keep a short history in case the page closed after getting a
             # response but before the trader saw the result.
             db.execute(
-                """DELETE FROM recovery_attempts WHERE id IN (
+                f"""DELETE FROM recovery_attempts WHERE id IN (
                        SELECT id FROM recovery_attempts
                        WHERE business_id = ? AND user_id = ? AND stage = 'verified'
-                         AND json_type(payload, '$._gated') IS NULL
+                         AND ({LEGACY_PAYLOAD})
                        ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET 10
                    )""",
                 (business_id, user_id),
