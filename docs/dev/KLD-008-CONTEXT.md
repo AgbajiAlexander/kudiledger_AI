@@ -1,14 +1,14 @@
 # KLD-008 context
 
-- Current milestone is KLD-008B Slice 2 on feature/KLD-008B-authorized-conversation-ledger.
-- Approved baseline 90b94e1fd9d9803169b387fee7b0758bb370e836. Post-merge workflow 46480153107 passed on that SHA.
-- Tests-only conversation-ledger adapter in tests/conversation_ledger_harness.py, integration scenarios in tests/test_conversation_ledger.py.
-- app/conversation/durable.py rechecks disclosure and lets the isolated harness use its dispatcher.
-- app/api/branch_writes.py shares the authorized mutation and evidence path with the isolated harness.
-- docs/KLD-008B-authorized-conversation-ledger.md records trust, issuance, failure windows and restore limits.
-- Binding and posting marker commit before the financial attempt. Recovery verifies ledger evidence read-only and never reposts.
-- Expenses return NEEDS_DETAILS for missing description. No mounts, production writes, migrations or activation.
-- Paired restore uses externally supplied latest synthetic evidence and current live permissions. Production custody and retention remain open.
-- Focused suite passed 64 tests in 134.095 s. Dependency, tracked-file and JavaScript checks passed.
-- Use git rev-parse HEAD for the exact review SHA. The [feature branch runs](https://github.com/AgbajiAlexander/kudiledger_AI/actions?query=branch%3Afeature%2FKLD-008B-authorized-conversation-ledger) contain exact-head full suite and staging browser evidence.
-- Next action after CI is product-owner and AI-assisted technical review. D01-D11 remain open.
+- Current milestone is KLD-008B Slice 3 on feature/KLD-008B-expenses-supervised-reconciliation.
+- Approved baseline 8a4bff24a47848311c725b10f4605f2ad9f6e2ab. Exact post-merge workflow 46489332667 passed.
+- app/conversation/parser.py and engine.py require explicit description, exact kobo and reference. Expenses require confirm with the current immutable commitment.
+- tests/conversation_ledger_harness.py posts through existing protected branch-write and retained replay mechanisms.
+- tests/conversation_investigation_harness.py provides explicitly scoped, expiring grants, read-only evidence verification, and append-only, idempotent decisions.
+- tests/test_conversation_engine.py and tests/test_conversation_ledger.py cover description, revision safety, authorization, process exits, concurrent reviewers and checkpoint continuity.
+- docs/KLD-008B-expense-reconciliation.md records design and verification.
+- The ledger effect and exact reservation link commit together. Conversation review and the financial writer remain separate. Missing evidence stays unknown and no investigation can reopen posting.
+- Restored inspection requires paired latest trusted synthetic evidence and current case/branch authority. Operating custody and retention remain open.
+- Focused tests passed 62 in 147.460 s. Full Windows suite passed 396 in 523.144 s, including staging browser. Dependency audit, tracked-file and JavaScript checks passed.
+- Use git rev-parse HEAD for review SHA and the [branch workflow runs](https://github.com/AgbajiAlexander/kudiledger_AI/actions?query=branch%3Afeature%2FKLD-008B-expenses-supervised-reconciliation) for exact-head CI.
+- Stop for AI-assisted technical review and manual product-owner decision after the release gate. D01-D11 remain open. No new routes, operational migrations or activation.

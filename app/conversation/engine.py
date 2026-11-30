@@ -9,7 +9,7 @@ from enum import Enum
 from threading import Lock
 from uuid import NAMESPACE_URL, uuid5
 
-from app.conversation.parser import parse
+from app.conversation.parser import expense_description, parse
 
 
 class State(str, Enum):
@@ -80,8 +80,9 @@ def _hash(value):
 
 
 def _validate_envelope(envelope):
+    limit = 512 if envelope.text.casefold().startswith("description ") else 500
     if (not re.fullmatch(r"[A-Za-z0-9_.:-]{1,128}", envelope.message_id)
-            or len(envelope.text) > 500 or envelope.received_at.utcoffset() is None):
+            or len(envelope.text) > limit or envelope.received_at.utcoffset() is None):
         raise ValueError("Invalid synthetic envelope")
 
 
@@ -145,11 +146,27 @@ class ConversationEngine:
             if not pending or current.state is not State.CONFIRMATION:
                 state = State.EXPIRED if current and current.state is State.EXPIRED else State.REJECTED
                 return Reply(state, "There is no ready draft to confirm.")
+            if current.intent == "expense" and not dict(current.fields).get("description"):
+                return Reply(State.DETAILS, "Add a description before confirming.", current)
             if envelope.received_at < current.updated_at:
                 return Reply(State.REJECTED, "That confirmation predates this draft.")
-            if command != "confirm " + current.commitment and (command != "yes" or route in self._requires_token):
+            revision_required = current.intent == "expense" or route in self._requires_token
+            if command != "confirm " + current.commitment and (command != "yes" or revision_required):
                 return Reply(State.CONFIRMATION, "Use confirm " + current.commitment + " for this draft.", current)
             return self._confirm(current, now)
+        if command == "description" or command.startswith("description "):
+            if not pending or current.intent != "expense" or "amount" in current.missing:
+                return Reply(State.REJECTED, "Start an expense draft with an amount first.")
+            try:
+                description = expense_description(envelope.text.lstrip()[len("description"):].removeprefix(" "))
+            except ValueError as error:
+                if current.state is State.CONFIRMATION:
+                    self._requires_token.add(route)
+                    self._drafts[route] = replace(current, state=State.REJECTED, updated_at=now)
+                return Reply(State.REJECTED, str(error))
+            fields = {**dict(current.fields), "description": description}
+            missing = () if fields.get("reference") else ("reference",)
+            return self._prepare(envelope, now, current.intent, fields, missing, current)
         reference = re.fullmatch(r"reference ([A-Za-z0-9_-]{1,60})", text, re.I)
         selection = re.fullmatch(r"choose ([A-Za-z0-9_-]{1,100})", text, re.I)
         if reference or selection:
@@ -218,6 +235,8 @@ class ConversationEngine:
             missing = (*missing, "customer_id")
             prompt = ("I found more than one matching customer. Please choose the correct one."
                       if choices else "Which customer should I use? Rephrase with a verified customer name.")
+        elif intent == "expense" and "description" in missing:
+            prompt = self._preview(intent, fields) + " Reply description followed by a short description."
         elif missing:
             prompt = (self._preview(intent, fields) + " What transaction reference should I use? Reply reference YOUR-REF."
                       if missing == ("reference",) else
@@ -233,7 +252,8 @@ class ConversationEngine:
                          or route in self._requires_token):
             self._requires_token.add(route)
         if state is State.CONFIRMATION:
-            prompt += (" Reply confirm " + commitment + "." if route in self._requires_token else " Reply yes to confirm.")
+            revision_required = intent == "expense" or route in self._requires_token
+            prompt += (" Reply confirm " + commitment + "." if revision_required else " Reply yes to confirm.")
         draft = Draft(1, draft_id, route, envelope.message_id, intent, tuple(sorted(fields.items())),
                       missing, state, commitment, now, now)
         self._drafts[route] = draft
@@ -249,4 +269,9 @@ class ConversationEngine:
         amount = _money(fields["amount_kobo"])
         if intent == "repayment":
             return f"Repayment of {amount} from {fields['name']}."
-        return f"Expense for {fields['category']}, {amount}."
+        prompt = f"Expense for {fields['category']}, {amount}."
+        if "description" in fields:
+            prompt += f" Description: {fields['description']}."
+        if "reference" in fields:
+            prompt += f" Reference: {fields['reference']}."
+        return prompt

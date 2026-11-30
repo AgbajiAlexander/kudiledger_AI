@@ -62,6 +62,9 @@ class TestConversationEngine(unittest.TestCase):
         ):
             with self.subTest(command=command):
                 reply = self.send(command + ". Reference REF-2.")
+                if intent == "expense":
+                    self.assertEqual(reply.draft.missing, ("description",))
+                    reply = self.send("description Synthetic expense")
                 self.assertEqual(reply.state, State.CONFIRMATION)
                 self.assertEqual(reply.draft.intent, intent)
                 self.assertEqual(dict(reply.draft.fields)["amount_kobo"], amount)
@@ -146,8 +149,10 @@ class TestConversationEngine(unittest.TestCase):
     def test_lost_acknowledgement_stays_unknown_and_is_not_retried(self):
         self.dispatch.side_effect = TimeoutError()
         self.send("I buy fuel ₦3,500 today reference EXP-2")
-        first = self.send("yes", message_id="lost")
+        expense = self.send("description Fuel for generator")
+        confirmation = "confirm " + expense.draft.commitment
+        first = self.send(confirmation, message_id="lost")
         self.assertEqual(first.state, State.UNKNOWN)
-        self.assertEqual(self.send("yes", message_id="lost"), first)
+        self.assertEqual(self.send(confirmation, message_id="lost"), first)
         self.assertEqual(self.send("I buy fuel ₦3,500 today reference EXP-2").state, State.UNKNOWN)
         self.dispatch.assert_called_once()

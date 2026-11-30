@@ -4,8 +4,10 @@ import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from contextlib import contextmanager
+import sqlite3
 from threading import Event
 from unittest.mock import patch
 from uuid import UUID
@@ -14,7 +16,10 @@ from app.conversation.durable import DurableConversation
 from app.conversation.engine import Envelope, MessageConflict, Route, State
 from app.operations.pilot import backup_database
 from tests.conversation_ledger_harness import (
-    COMMITTED, DETAILS, REJECTED, UNKNOWN, ConversationLedgerFixture, PairedCheckpoint,
+    COMMITTED, REJECTED, UNKNOWN, ConversationLedgerFixture, PairedCheckpoint,
+)
+from tests.conversation_investigation_harness import (
+    CONFLICT, CONTINUITY_UNKNOWN, UNRESOLVED, VERIFIED_COMMITTED, VERIFIED_REJECTED, InvestigationFixture,
 )
 from tests.customer_idempotency_harness import CustomerRequests
 from tests.replay_retention_harness import ReplayRetention
@@ -39,6 +44,8 @@ ledger = StagingLedger(data["ledger"])
 replay = ReplayRetention(data["ledger"], data["replay_source"], data["archives"])
 customers = CustomerRequests(data["ledger"], data["customer_source"], data["schema"], data["identity"])
 adapter = ConversationLedgerFixture(store, ledger, replay, customers)
+from tests.conversation_investigation_harness import InvestigationFixture
+investigation = InvestigationFixture(adapter)
 def interrupt(obj, name, after):
     original = getattr(obj, name)
     def run(*args, **kwargs):
@@ -57,12 +64,18 @@ faults = {
     "after-commit": (adapter, "_verify", False),
     "before-result": (adapter, "_persist", False),
     "after-result": (adapter, "_persist", True),
+    "review-before": (investigation, "_insert", True),
+    "review-after": (investigation, "decide", True),
 }
 if data["phase"] in faults:
     interrupt(*faults[data["phase"]])
-result = adapter.receive(data["credential"], Envelope(Route(**data["route"]), data["message"], "yes", now),
-                         data["token"])
-print(result.state)
+if data.get("case"):
+    result = investigation.decide(data["case"], data["token"], data["classification"], data["text"])
+    print(result.classification)
+else:
+    result = adapter.receive(data["credential"], Envelope(Route(**data["route"]), data["message"], data["text"], now),
+                             data["token"])
+    print(result.state)
 """
 
 
@@ -119,12 +132,12 @@ class TestConversationLedger(unittest.TestCase):
         self.assertEqual(draft.state, State.CONFIRMATION)
         return self.send(label + "-yes", "confirm " + draft.draft.commitment, **options)
 
-    def child(self, route, token, message, phase=None):
+    def child(self, route, token, message, phase=None, text="yes", **details):
         data = dict(store=str(self.store.path), ledger=str(self.fx.path), archives=str(self.archives),
                     conversation_source=self.store.source, replay_source=self.replay.source_id,
                     customer_source=self.customers.source_id, schema=self.customers.schema_digest,
                     identity=self.customers.file_identity, route=asdict(route), token=token,
-                    credential=route.sender_id, message=message, phase=phase, at=self.now.isoformat())
+                    credential=route.sender_id, message=message, phase=phase, at=self.now.isoformat(), text=text, **details)
         return subprocess.run([sys.executable, "-c", CHILD], input=json.dumps(data), text=True, capture_output=True,
                               check=False, timeout=45)
 
@@ -155,8 +168,11 @@ class TestConversationLedger(unittest.TestCase):
         rejected = self.confirm("extra", "Amina paid me {N}100 for her debt reference R-2")
         self.assertEqual(rejected.state, REJECTED)
         self.assertEqual(self.recover("extra-yes"), rejected)
-        expense = self.confirm("expense", "I spent {N}10 on fuel reference E-1")
-        self.assertEqual(expense.state, DETAILS)
+        expense = self.send("expense", "I spent {N}10 on fuel reference E-1")
+        self.assertEqual(expense.state, State.DETAILS)
+        self.assertEqual(expense.draft.missing, ("description",))
+        self.assertEqual(self.send("expense-yes", "yes").state, State.REJECTED)
+        self.send("expense-cancel", "cancel")
         self.assertEqual(self.counts(), (1, 1, 1, 0, 2))
         with self.ledger.connect() as db:
             self.assertEqual(self.ledger._balance_kobo(db, self.fx.branch, self.customer), 7498)
@@ -376,6 +392,251 @@ class TestConversationLedger(unittest.TestCase):
         self.assertEqual(self.recover("draft-yes", adapter=other, route=route), result)
         self.assertEqual(self.recover("draft-yes"), first)
         self.assertEqual(self.counts(), (1, 1, 0, 0, 1))
+
+    def expense_draft(self, label, phrase, reference, **options):
+        pending = self.send(label, phrase, **options)
+        self.assertEqual(pending.state, State.DETAILS)
+        self.assertIn("description", pending.draft.missing)
+        description = self.send(label + "-desc", "description Fuel for Amaka's generator", **options)
+        if reference:
+            self.assertEqual(description.draft.missing, ("reference",))
+            return self.send(label + "-ref", "reference " + reference, **options)
+        return description
+
+    def test_expense_description_validation_and_revision_bound_confirmation(self):
+        self.send("amount", "I spent {N}12.345 on fuel")
+        invalid = self.send("zero", "I spent {N}0 on fuel")
+        self.assertEqual(invalid.state, State.REJECTED)
+        self.send("pending", "I spent {N}10.01 on fuel")
+        for idx, value in enumerate(("", "  ", "ab", "hello\u2028world", "x" * 501)):
+            with self.subTest(value=repr(value)[:35]):
+                if len(value) > 500:
+                    with self.assertRaises(ValueError):
+                        self.send(f"bad-{idx}", "description " + value)
+                else:
+                    self.assertEqual(self.send(f"bad-{idx}", "description " + value).state, State.REJECTED)
+        ready = self.expense_draft("pidgin", "I buy fuel {N}3,500.01 today", "FUEL-001")
+        self.assertEqual(ready.state, State.CONFIRMATION)
+        self.assertIn("FUEL-001", ready.text)
+        revised = self.send("edit", "description Fuel for generator, Shop A")
+        self.assertNotEqual(ready.draft.commitment, revised.draft.commitment)
+        self.assertEqual(self.send("old", "confirm " + ready.draft.commitment).state, State.CONFIRMATION)
+        self.assertEqual(self.send("bare", "yes").state, State.CONFIRMATION)
+        self.assertEqual(self.counts(), (1, 0, 0, 0, 0))
+        result = self.send("yes", "confirm " + revised.draft.commitment)
+        self.assertEqual(result.state, COMMITTED)
+        self.assertEqual(self.send("yes", "confirm " + revised.draft.commitment, adapter=self.reopen()), result)
+        with self.ledger.connect() as db:
+            row = db.execute("SELECT expense_reference,category,description,amount_kobo FROM expenses WHERE id=?",
+                             (result.original_id,)).fetchone()
+        self.assertEqual(tuple(row), ("FUEL-001", "fuel", "Fuel for generator, Shop A", 350001))
+        duplicated = self.expense_draft("same", "I spent {N}1.02 on fuel reference FUEL-001", None)
+        rejected = self.send("same-yes", "confirm " + duplicated.draft.commitment)
+        self.assertEqual(rejected.state, REJECTED)
+        self.assertEqual(self.counts(), (1, 0, 0, 1, 1))
+
+    def test_expense_cancellation_expiry_revocation_and_scope(self):
+        ready = self.expense_draft("cancel", "I spent {N}10.01 on rent reference RENT-A", None)
+        self.send("no", "cancel")
+        self.assertEqual(self.send("late", "confirm " + ready.draft.commitment).state, State.REJECTED)
+        ready = self.expense_draft("expiry", "I spent {N}10.01 on rent reference RENT-B", None)
+        self.now += timedelta(minutes=11)
+        self.assertEqual(self.send("expired", "confirm " + ready.draft.commitment).state, State.EXPIRED)
+        wrong, wrong_token = self.enroll("foreign", self.fx.staff["CASHIER"], branch=self.fx.default)
+        with self.assertRaises(PermissionError):
+            self.send("wrong", "I spent {N}10.01 on rent reference FOREIGN", route=wrong, token=wrong_token)
+        cashier, token = self.enroll("expense-staff", self.fx.staff["CASHIER"])
+        ready = self.expense_draft("revoked", "I spent {N}10.01 on rent reference RENT-C", None,
+                                   route=cashier, token=token)
+        with self.ledger.connect() as db:
+            db.execute("UPDATE branch_assignments SET role='ACCOUNTANT' WHERE user_id=?", (cashier.actor_id,))
+        with self.assertRaises(PermissionError):
+            self.send("revoked-yes", "confirm " + ready.draft.commitment, route=cashier, token=token)
+        self.assertEqual(self.counts(), (1, 0, 0, 0, 0))
+
+    def test_concurrent_confirmed_expense_and_commit_before_response_exit(self):
+        draft = self.expense_draft("race", "I spent {N}1.02 on supplies reference RACE-E", None)
+        command = "confirm " + draft.draft.commitment
+        with ThreadPoolExecutor(2) as pool:
+            jobs = [pool.submit(self.child, self.route, self.token, msg, None, command) for msg in ("one", "two")]
+        results = [job.result() for job in jobs]
+        self.assertTrue(all(run.returncode == 0 for run in results), [run.stderr for run in results])
+        self.assertEqual(sum(run.stdout.strip() == COMMITTED for run in results), 1)
+        draft = self.expense_draft("commit", "I spent {N}10.01 on transport reference LOST-E", None)
+        command = "confirm " + draft.draft.commitment
+        run = self.child(self.route, self.token, "lost", "financial-committed", command)
+        self.assertEqual(run.returncode, 43, run.stderr)
+        result = self.recover("lost", adapter=self.reopen())
+        self.assertEqual(result.state, COMMITTED)
+        self.assertEqual(self.send("lost", command), result)
+        with self.ledger.connect() as db:
+            self.assertEqual(tuple(db.execute("SELECT expense_reference,amount_kobo FROM expenses WHERE id=?",
+                                              (result.original_id,)).fetchone()), ("LOST-E", 1001))
+        self.assertEqual(self.counts(), (1, 0, 0, 2, 2))
+
+    def investigation(self):
+        investigation = InvestigationFixture(self.adapter)
+        investigation.initialize()
+        return investigation
+
+    def enroll_review(self, review, message, route=None, *, reveal=False, reviewer="ACCOUNTANT"):
+        account, token = self.fx.staff[reviewer]
+        case = review.enroll_case(route or self.route, message, account["user_id"],
+                                  self.now + timedelta(minutes=5), reveal=reveal)
+        return case, token
+
+    def interrupted_customer(self, route, token, phase):
+        self.send("new", "Add customer Example", route=route, token=token)
+        run = self.child(route, token, "yes", phase)
+        self.assertEqual(run.returncode, 43, run.stderr)
+
+    def audit_count(self):
+        return self.conversation_sql("SELECT COUNT(*) FROM investigation_audit")[0][0]
+
+    def test_case_access_read_only_audit_and_fresh_contradictory_evidence(self):
+        self.interrupted_customer(self.route, self.token, "after-commit")
+        review = self.investigation()
+        case, token = self.enroll_review(review, "yes")
+        with self.assertRaises(PermissionError):
+            review.inspect(case, self.token)
+        with self.assertRaises(PermissionError):
+            review.inspect(case, self.fx.other[1])
+        with self.assertRaises(PermissionError):
+            review.enroll_case(self.route, "yes", self.route.actor_id, self.now + timedelta(minutes=5))
+        finding = review.inspect(case, token)
+        self.assertEqual(finding.classification, VERIFIED_COMMITTED)
+        self.assertIsNone(finding.original_id)
+        self.assertEqual(self.audit_count(), 0)
+        visible, visible_token = self.enroll_review(review, "yes", reveal=True, reviewer="MANAGER")
+        original = self.recover("yes").original_id
+        self.assertEqual(review.inspect(visible, visible_token).original_id, original)
+        # A trusted corruption injection removes evidence immediately after a valid decision.
+        confirmed = "confirm " + finding.evidence
+        with self.assertRaises(ValueError):
+            review.decide(case, token, UNRESOLVED, confirmed)
+        self.assertEqual(review.decide(case, token, VERIFIED_COMMITTED, confirmed), finding)
+        self.assertEqual(review.decide(case, token, VERIFIED_COMMITTED, confirmed), finding)
+        self.assertEqual(self.audit_count(), 1)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.conversation_sql("DELETE FROM investigation_audit")
+        with self.ledger.connect() as db:
+            db.execute("DROP TRIGGER synthetic_conversation_links_no_delete")
+            db.execute("DELETE FROM synthetic_conversation_links")
+        restarted = InvestigationFixture(self.reopen())
+        self.assertEqual(restarted.inspect(case, token).classification, CONFLICT)
+        with self.assertRaises(ValueError):
+            restarted.decide(case, token, VERIFIED_COMMITTED, confirmed)
+        self.assertEqual(self.counts(), (2, 0, 0, 0, 0))
+
+    def test_stored_outcome_cannot_override_missing_link_or_changed_customer_scope(self):
+        result = self.confirm("sale", "Amina bought goods for {N}10.01. She paid {N}0 reference REVIEW-S")
+        self.assertEqual(result.state, COMMITTED)
+        review = self.investigation()
+        case, token = self.enroll_review(review, "sale-yes")
+        self.assertEqual(review.inspect(case, token).classification, VERIFIED_COMMITTED)
+        with self.ledger.connect() as db:
+            db.execute("UPDATE customers SET name='Changed' WHERE id=?", (self.customer,))
+        self.assertEqual(review.inspect(case, token).classification, CONFLICT)
+        with self.ledger.connect() as db:
+            db.execute("UPDATE customers SET name='Amina' WHERE id=?", (self.customer,))
+            db.execute("DROP TRIGGER synthetic_conversation_links_no_delete")
+            db.execute("DELETE FROM synthetic_conversation_links")
+        self.assertEqual(review.inspect(case, token).classification, CONFLICT)
+        self.assertEqual(self.counts(), (1, 1, 0, 0, 1))
+
+    def test_missing_evidence_unresolved_and_verified_rejection(self):
+        review = self.investigation()
+        for phase in ("reserved", "before-issue", "before-commit"):
+            route, session = self.enroll(phase, self.fx.owner)
+            self.interrupted_customer(route, session, phase)
+            case, token = self.enroll_review(review, "yes", route)
+            finding = review.inspect(case, token)
+            self.assertEqual(finding.classification, UNRESOLVED)
+            review.decide(case, token, UNRESOLVED, "confirm " + finding.evidence)
+            self.assertEqual(self.send("other", "Add customer Disallowed", route=route).state, State.UNKNOWN)
+        rejected = self.confirm("pay", "Amina paid me {N}1.02 for her debt reference NO-DEBT")
+        self.assertEqual(rejected.state, REJECTED)
+        case, token = self.enroll_review(review, "pay-yes")
+        self.assertEqual(review.inspect(case, token).classification, VERIFIED_REJECTED)
+        self.assertEqual(self.counts(), (1, 0, 0, 0, 0))
+
+    def test_process_review_crash_replay_and_concurrent_conflicting_decision(self):
+        self.interrupted_customer(self.route, self.token, "after-commit")
+        review = self.investigation()
+        case, token = self.enroll_review(review, "yes")
+        finding = review.inspect(case, token)
+        details = dict(case=case, classification=VERIFIED_COMMITTED, text="confirm " + finding.evidence)
+        before = self.child(self.route, token, "yes", "review-before", **details)
+        self.assertEqual(before.returncode, 43, before.stderr)
+        self.assertEqual(self.audit_count(), 0)
+        after = self.child(self.route, token, "yes", "review-after", **details)
+        self.assertEqual(after.returncode, 43, after.stderr)
+        self.assertEqual(self.audit_count(), 1)
+        with ThreadPoolExecutor(2) as pool:
+            valid = pool.submit(self.child, self.route, token, "yes", **details)
+            invalid = pool.submit(self.child, self.route, token, "yes", **{**details, "classification": UNRESOLVED})
+        self.assertEqual(valid.result().stdout.strip(), VERIFIED_COMMITTED)
+        self.assertNotEqual(invalid.result().returncode, 0)
+        self.assertEqual(self.audit_count(), 1)
+        self.assertEqual(InvestigationFixture(self.reopen()).inspect(case, token), finding)
+        self.assertEqual(self.counts(), (2, 0, 0, 0, 0))
+
+    def test_queued_revoked_case_and_corrupted_audit(self):
+        self.interrupted_customer(self.route, self.token, "reserved")
+        review = self.investigation()
+        case, token = self.enroll_review(review, "yes")
+        finding = review.inspect(case, token)
+        queued = Event()
+        acquire = self.store._transaction
+
+        @contextmanager
+        def observe(**options):
+            queued.set()
+            with acquire(**options) as db:
+                yield db
+
+        with ThreadPoolExecutor() as pool:
+            with acquire() as db, patch.object(self.store, "_transaction", side_effect=observe):
+                work = pool.submit(review.decide, case, token, UNRESOLVED, "confirm " + finding.evidence)
+                self.assertTrue(queued.wait(8))
+                db.execute("UPDATE investigation_cases SET revoked=1 WHERE id=?", (case,))
+            with self.assertRaises(PermissionError):
+                work.result(8)
+        self.assertEqual(self.audit_count(), 0)
+        another, token = self.enroll_review(review, "yes")
+        finding = review.inspect(another, token)
+        review.decide(another, token, UNRESOLVED, "confirm " + finding.evidence)
+        self.conversation_sql("DROP TRIGGER investigation_audit_no_update")
+        self.conversation_sql("UPDATE investigation_audit SET digest='corrupted'")
+        self.assertEqual(review.inspect(another, token).classification, CONFLICT)
+
+    def test_restored_review_requires_latest_pair_and_current_grant(self):
+        self.interrupted_customer(self.route, self.token, "after-commit")
+        route, session = self.enroll("reserved", self.fx.owner)
+        self.interrupted_customer(route, session, "reserved")
+        review = self.investigation()
+        committed, token = self.enroll_review(review, "yes", reveal=True)
+        missing, _ = self.enroll_review(review, "yes", route)
+        history, ledger, checkpoint = self.paired_copy("review-old")
+        restored = self.restored(history, ledger, checkpoint)
+        self.assertEqual(review.inspect(committed, token, history=restored).classification, CONTINUITY_UNKNOWN)
+        finding = review.inspect(committed, token, history=restored, latest=checkpoint)
+        self.assertEqual(finding.original_id, self.recover("yes").original_id)
+        with self.ledger.connect() as db:
+            db.execute("UPDATE customers SET name='Renamed' WHERE id=?", (finding.original_id,))
+        self.assertEqual(review.inspect(committed, token, history=restored, latest=checkpoint).classification,
+                         CONFLICT)
+        with self.ledger.connect() as db:
+            db.execute("UPDATE customers SET name='Example' WHERE id=?", (finding.original_id,))
+        self.assertEqual(review.inspect(missing, token, history=restored, latest=checkpoint).classification, UNRESOLVED)
+        change, _ = self.enroll("later", self.fx.owner)
+        self.confirm("later", "Add customer Later", route=change)
+        _, _, latest = self.paired_copy("review-latest")
+        self.assertEqual(review.inspect(committed, token, history=restored, latest=latest).classification,
+                         CONTINUITY_UNKNOWN)
+        review.revoke_case(committed)
+        with self.assertRaises(PermissionError):
+            review.inspect(committed, token, history=restored, latest=checkpoint)
 
     def paired_copy(self, label):
         conversation = self.root / (label + "-conversation.sqlite")
