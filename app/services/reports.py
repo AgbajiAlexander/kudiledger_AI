@@ -13,81 +13,84 @@ class ReportLedger(ExpenseLedger):
 
     def daily_summary(self, token, business_id, report_date):
         with self._authorized_read(token, business_id) as db:
-            if not isinstance(report_date, str):
-                raise ValueError("Report date must use YYYY-MM-DD")
+            return self._daily_summary(db, business_id, report_date)
 
-            try:
-                parsed = date.fromisoformat(report_date)
-            except ValueError:
-                raise ValueError(
-                    "Invalid report date; use YYYY-MM-DD"
-                ) from None
+    def _daily_summary(self, db, business_id, report_date):
+        if not isinstance(report_date, str):
+            raise ValueError("Report date must use YYYY-MM-DD")
 
-            if parsed.isoformat() != report_date:
-                raise ValueError("Report date must use YYYY-MM-DD")
+        try:
+            parsed = date.fromisoformat(report_date)
+        except ValueError:
+            raise ValueError(
+                "Invalid report date; use YYYY-MM-DD"
+            ) from None
 
-            try:
-                start_utc = datetime.combine(
-                    parsed, time.min, LAGOS
-                ).astimezone(timezone.utc)
-                end_utc = datetime.combine(
-                    parsed + timedelta(days=1), time.min, LAGOS
-                ).astimezone(timezone.utc)
-            except OverflowError:
-                raise ValueError("Report date exceeds supported range") from None
+        if parsed.isoformat() != report_date:
+            raise ValueError("Report date must use YYYY-MM-DD")
 
-            # Match the UTC text format written by SQLite CURRENT_TIMESTAMP.
-            bounds = tuple(
-                f"{instant.date().isoformat()} {instant.time().isoformat(timespec='seconds')}"
-                for instant in (start_utc, end_utc)
-            )
-            sales = db.execute(
-                """SELECT COUNT(*) AS count,
-                          COALESCE(SUM(total_kobo), 0) AS total,
-                          COALESCE(SUM(paid_kobo), 0) AS paid
-                   FROM sales
-                   WHERE business_id = ?
-                     AND created_at >= ? AND created_at < ?
-                     AND status = 'CONFIRMED'""",
-                (business_id, *bounds),
-            ).fetchone()
+        try:
+            start_utc = datetime.combine(
+                parsed, time.min, LAGOS
+            ).astimezone(timezone.utc)
+            end_utc = datetime.combine(
+                parsed + timedelta(days=1), time.min, LAGOS
+            ).astimezone(timezone.utc)
+        except OverflowError:
+            raise ValueError("Report date exceeds supported range") from None
 
-            repayments = db.execute(
-                """SELECT COUNT(*) AS count,
-                          COALESCE(SUM(amount_kobo), 0) AS total
-                   FROM repayments
-                   WHERE business_id = ?
-                     AND created_at >= ? AND created_at < ?""",
-                (business_id, *bounds),
-            ).fetchone()
+        # Match the UTC text format written by SQLite CURRENT_TIMESTAMP.
+        bounds = tuple(
+            f"{instant.date().isoformat()} {instant.time().isoformat(timespec='seconds')}"
+            for instant in (start_utc, end_utc)
+        )
+        sales = db.execute(
+            """SELECT COUNT(*) AS count,
+                      COALESCE(SUM(total_kobo), 0) AS total,
+                      COALESCE(SUM(paid_kobo), 0) AS paid
+               FROM sales
+               WHERE business_id = ?
+                 AND created_at >= ? AND created_at < ?
+                 AND status = 'CONFIRMED'""",
+            (business_id, *bounds),
+        ).fetchone()
 
-            expenses = db.execute(
-                """SELECT COUNT(*) AS count,
-                          COALESCE(SUM(amount_kobo), 0) AS total
-                   FROM expenses
-                   WHERE business_id = ?
-                     AND created_at >= ? AND created_at < ?""",
-                (business_id, *bounds),
-            ).fetchone()
+        repayments = db.execute(
+            """SELECT COUNT(*) AS count,
+                      COALESCE(SUM(amount_kobo), 0) AS total
+               FROM repayments
+               WHERE business_id = ?
+                 AND created_at >= ? AND created_at < ?""",
+            (business_id, *bounds),
+        ).fetchone()
 
-            reversals = db.execute(
-                """SELECT COUNT(*) AS count,
-                          COALESCE(SUM(amount_kobo), 0) AS total
-                   FROM sale_reversals
-                   WHERE business_id = ?
-                     AND created_at >= ? AND created_at < ?""",
-                (business_id, *bounds),
-            ).fetchone()
+        expenses = db.execute(
+            """SELECT COUNT(*) AS count,
+                      COALESCE(SUM(amount_kobo), 0) AS total
+               FROM expenses
+               WHERE business_id = ?
+                 AND created_at >= ? AND created_at < ?""",
+            (business_id, *bounds),
+        ).fetchone()
 
-            customers = db.execute(
-                """SELECT id FROM customers WHERE business_id = ?""",
-                (business_id,),
-            ).fetchall()
+        reversals = db.execute(
+            """SELECT COUNT(*) AS count,
+                      COALESCE(SUM(amount_kobo), 0) AS total
+               FROM sale_reversals
+               WHERE business_id = ?
+                 AND created_at >= ? AND created_at < ?""",
+            (business_id, *bounds),
+        ).fetchone()
 
-            outstanding = sum(
-                self._balance_kobo(db, business_id, row["id"])
-                for row in customers
-            )
+        customers = db.execute(
+            """SELECT id FROM customers WHERE business_id = ?""",
+            (business_id,),
+        ).fetchall()
+
+        outstanding = sum(
+            self._balance_kobo(db, business_id, row["id"])
+            for row in customers
+        )
 
         cash_received = sales["paid"] + repayments["total"]
 
