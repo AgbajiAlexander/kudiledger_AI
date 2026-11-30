@@ -102,14 +102,17 @@ class ExpenseLedger(StatementLedger):
 
     def list_expenses(self, token, business_id):
         with self._authorized_read(token, business_id) as db:
-            rows = db.execute(
-                """SELECT id, expense_reference, category,
-                          description, amount_kobo, created_at
-                   FROM expenses
-                   WHERE business_id = ?
-                   ORDER BY created_at, rowid""",
-                (business_id,),
-            ).fetchall()
+            return self._list_expenses(db, business_id)
+
+    def _list_expenses(self, db, business_id):
+        rows = db.execute(
+            """SELECT id, expense_reference, category,
+                      description, amount_kobo, created_at
+               FROM expenses
+               WHERE business_id = ?
+               ORDER BY created_at, rowid""",
+            (business_id,),
+        ).fetchall()
 
         return [
             {
@@ -126,13 +129,16 @@ class ExpenseLedger(StatementLedger):
 
     def expense_summary(self, token, business_id):
         with self._authorized_read(token, business_id) as db:
-            row = db.execute(
-                """SELECT COUNT(*) AS expense_count,
-                          COALESCE(SUM(amount_kobo), 0) AS total_kobo
-                   FROM expenses
-                   WHERE business_id = ?""",
-                (business_id,),
-            ).fetchone()
+            return self._expense_summary(db, business_id)
+
+    def _expense_summary(self, db, business_id):
+        row = db.execute(
+            """SELECT COUNT(*) AS expense_count,
+                      COALESCE(SUM(amount_kobo), 0) AS total_kobo
+               FROM expenses
+               WHERE business_id = ?""",
+            (business_id,),
+        ).fetchone()
 
         return {
             "business_id": business_id,

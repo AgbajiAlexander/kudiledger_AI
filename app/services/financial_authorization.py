@@ -1,4 +1,4 @@
-"""Proposed branch-financial policy. No operational route calls this module."""
+"""Proposed branch-financial policy used by unmounted read adapters."""
 
 from dataclasses import dataclass
 from enum import Enum
