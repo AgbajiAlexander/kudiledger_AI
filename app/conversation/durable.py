@@ -256,6 +256,15 @@ class DurableConversation:
             draft, _ = self._draft(db, stream, route, receipt["draft_id"], draft_state, changed)
             if draft.intent not in allowed:
                 raise PermissionError("Conversation access denied")
+        if draft is not None:
+            directory = self._disclosure_directory(db, route)
+            if dict(draft.fields).get("customer_id"):
+                self._check_customer(draft, directory)
+            if choices:
+                name = dict(draft.fields)["name"].casefold()
+                current_choices = {customer for customer, label in directory if label.casefold() == name}
+                if not set(choices).issubset(current_choices):
+                    raise PermissionError("Customer selection unavailable")
         reservation = self._reservation(db, stream, receipt["message"])
         if reservation:
             if draft is None or reservation["commitment"] != draft.commitment:
@@ -283,6 +292,12 @@ class DurableConversation:
         return tuple(map(tuple, db.execute("SELECT customer,name FROM directory WHERE organization=? AND branch=?",
                                            (route.organization_id, route.branch_id))))
 
+    def _disclosure_directory(self, db, route):
+        if self.restored is not None:
+            with self.live_authority._transaction(read=True) as live:
+                return self.live_authority._directory(live, route)
+        return self._directory(db, route)
+
     @staticmethod
     def _check_customer(draft, customers):
         fields = dict(draft.fields)
@@ -292,7 +307,7 @@ class DurableConversation:
         ):
             raise PermissionError("Customer selection unavailable")
 
-    def receive(self, credential, envelope):
+    def receive(self, credential, envelope, *, _dispatch=None):
         if type(envelope) is not Envelope or type(envelope.route) is not Route:
             raise ValueError("Invalid synthetic envelope")
         _validate_envelope(envelope)
@@ -342,10 +357,12 @@ class DurableConversation:
                            (draft.id, reservation.request_id, stream, envelope.message_id,
                             _timestamp(now), draft.commitment))
         if reservation:
-            return self._dispatch_reserved(credential, route, envelope.message_id, reservation)
+            if _dispatch is None:
+                return self._dispatch_reserved(credential, route, envelope.message_id, reservation)
+            return self._dispatch_reserved(credential, route, envelope.message_id, reservation, dispatch=_dispatch)
         return reply
 
-    def _dispatch_reserved(self, credential, route, message, request):
+    def _dispatch_reserved(self, credential, route, message, request, *, dispatch=None):
         result = "unknown"
         with self._transaction() as db:
             stream, allowed = self._authorization(db, credential, route)
@@ -358,7 +375,7 @@ class DurableConversation:
                 raise ValueError("Reservation scope integrity failure")
             db.execute("INSERT INTO attempts VALUES (?,?)", (request.request_id, _timestamp(self.clock())))
         try:
-            outcome = self.dispatch(request)
+            outcome = (dispatch or self.dispatch)(request)
         except Exception:
             outcome = DispatchOutcome.UNKNOWN
         if outcome is DispatchOutcome.ACKNOWLEDGED:
