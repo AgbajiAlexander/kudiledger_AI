@@ -1,6 +1,5 @@
 """Disposable signed-admission decision journal and separate checkpoint fixture."""
 
-import hashlib
 import json
 import sqlite3
 from contextlib import closing, contextmanager
@@ -10,6 +9,8 @@ from uuid import uuid4
 from app.operations.mapping_catchup import fingerprint
 from app.operations.migration_reconciliation import _metrics, _open_snapshot
 from app.operations.tenant_readiness import verify_tenant_readiness
+from tests.admission_crypto import canonical, sha
+from tests.checkpoint_custody import CustodyAuthority, CustodyRejected, request_auth
 
 
 VERSION = 1
@@ -49,15 +50,6 @@ CREATE TABLE events (
 
 class TrustRejected(ValueError):
     pass
-
-
-def canonical(document):
-    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
-                      allow_nan=False).encode("ascii")
-
-
-def sha(document):
-    return hashlib.sha256(canonical(document)).hexdigest()
 
 
 @contextmanager
@@ -113,35 +105,25 @@ class DecisionRegistry:
     def _initialize(cls, root):
         root = root.resolve(strict=True)
         journal_id = str(uuid4())
-        result = cls(root, journal_id)
-        for path, schema, parameters in (
-            (result.journal, JOURNAL_SCHEMA + "INSERT INTO identity VALUES (?)", (journal_id,)),
-            (result.anchor, """PRAGMA user_version=1;
-                 CREATE TABLE checkpoint (
-                     slot INTEGER PRIMARY KEY CHECK(slot=1), id TEXT NOT NULL,
-                     version INTEGER NOT NULL CHECK(version=1), sequence INTEGER NOT NULL CHECK(sequence>=0),
-                     head TEXT NOT NULL CHECK(length(head)=64)
-                 ) STRICT;
-                 INSERT INTO checkpoint VALUES (1, ?, ?, 0, ?)""", (journal_id, VERSION, GENESIS)),
-        ):
-            with path.open("xb"):
-                pass
-            ddl, insert = schema.rsplit("INSERT INTO", 1)
-            with _connect(path) as db:
-                db.execute("PRAGMA journal_mode=DELETE")
-                db.executescript(ddl)
-                db.execute("INSERT INTO" + insert, parameters)
-                if path == result.journal:
-                    for table in ("identity", "cases", "events"):
-                        for verb in ("UPDATE", "DELETE"):
-                            db.execute(f"""CREATE TRIGGER {table}_no_{verb} BEFORE {verb} ON {table}
-                                       BEGIN SELECT RAISE(ABORT, 'Append only'); END""")
+        custody = CustodyAuthority._initialize(root, journal_id)
+        result = cls(root, journal_id, custody)
+        with result.journal.open("xb"):
+            pass
+        with _connect(result.journal) as db:
+            db.execute("PRAGMA journal_mode=DELETE")
+            db.executescript(JOURNAL_SCHEMA)
+            db.execute("INSERT INTO identity VALUES (?)", (journal_id,))
+            for table in ("identity", "cases", "events"):
+                for verb in ("UPDATE", "DELETE"):
+                    db.execute(f"""CREATE TRIGGER {table}_no_{verb} BEFORE {verb} ON {table}
+                                   BEGIN SELECT RAISE(ABORT, 'Append only'); END""")
         return result
 
-    def __init__(self, root, journal_id):
+    def __init__(self, root, journal_id, custody):
         self.root = Path(root).resolve(strict=True)
         self.journal = self.root / "decisions.sqlite"
-        self.anchor = self.root / "custody.sqlite"
+        self.custody = custody
+        self.anchor = custody.database
         self.journal_id = journal_id
 
     def _paths(self):
@@ -160,11 +142,12 @@ class DecisionRegistry:
         head, states = _validate_history(self.journal_id, cases, events, pending=pending)
         return cases, events, head, states
 
-    def _trusted_head(self, db):
-        rows = db.execute("SELECT id, version, sequence, head FROM checkpoint WHERE slot=1").fetchall()
-        if db.execute("PRAGMA user_version").fetchone() != (VERSION,) or len(rows) != 1:
-            raise TrustRejected("checkpoint_missing_or_invalid")
-        return list(rows[0])
+    def _trusted_head(self):
+        try:
+            _, witness, _ = self.custody.history()
+        except CustodyRejected as error:
+            raise TrustRejected("checkpoint_mismatch") from error
+        return [self.custody.trust.journal_id, VERSION, *witness[:2]]
 
     @contextmanager
     def _change(self):
@@ -172,21 +155,18 @@ class DecisionRegistry:
             self._paths()
             with _connect(self.journal) as db:
                 db.execute("BEGIN IMMEDIATE")
-                with _connect(self.anchor) as custody:
-                    custody.execute("BEGIN IMMEDIATE")
-                    *_, head, _ = self._history(db)
-                    if head != self._trusted_head(custody):
-                        raise TrustRejected("checkpoint_mismatch")
-                    yield db
-                    *_, new_head, _ = self._history(db)
-                    updated = custody.execute(
-                        """UPDATE checkpoint SET sequence=?, head=?
-                           WHERE slot=1 AND id=? AND version=? AND sequence=? AND head=? AND sequence<?""",
-                        (new_head[2], new_head[3], *head, new_head[2]),
-                    )
-                    if updated.rowcount != 1:
-                        raise TrustRejected("checkpoint_advance_failed")
-                # The separate custody commit precedes the journal commit. A gap blocks further use.
+                *_, head, _ = self._history(db)
+                if head != self._trusted_head():
+                    raise TrustRejected("checkpoint_mismatch")
+                yield db
+                cases, events, new_head, _ = self._history(db)
+                suffix = events[head[2]:]
+                case = cases[suffix[0][1]]
+                mac = request_auth(self.root, head, new_head, case, suffix)
+                self.custody.advance(head, new_head, case, suffix, request_mac=mac)
+                # The authority commits before this local transaction. Any gap stays frozen.
+        except CustodyRejected as error:
+            raise TrustRejected(str(error)) from None
         except (OSError, sqlite3.Error, ValueError) as error:
             if isinstance(error, TrustRejected):
                 raise
@@ -229,10 +209,10 @@ class DecisionRegistry:
         """Read-only export of opaque references and commitments, anchored independently."""
         try:
             self._paths()
-            with _connect(self.journal, readonly=True) as db, _connect(self.anchor, readonly=True) as custody:
+            with _connect(self.journal, readonly=True) as db:
                 db.execute("BEGIN")
                 cases, events, head, _ = self._history(db)
-                if head != self._trusted_head(custody):
+                if head != self._trusted_head():
                     raise TrustRejected("checkpoint_mismatch")
             return {"journal_id": self.journal_id, "version": VERSION, "event_range": [1 if events else 0, len(events)],
                     "checkpoint": head, "verification": "verified", "cases": cases, "events": events}

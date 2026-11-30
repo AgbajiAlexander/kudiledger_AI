@@ -1,0 +1,146 @@
+{
+  "conflicting_checkpoint_processes_and_rewind": {
+    "custody": {
+      "custody_event_range": [
+        0,
+        2
+      ],
+      "journal_id": "71345522-9839-4d1e-ae13-e1f20296aefe",
+      "latest_witness": [
+        2,
+        "9020440add3b4230824d2d1b1c436b088a1541ba97e479a16d8393d86d9070f3",
+        "21acf6329f78b1a68cc3c7a711ce24903196c2893b828548c75157f6f1af9acf"
+      ],
+      "receipt_states": [
+        "GENESIS",
+        "CONSUMED"
+      ],
+      "verification": "verified",
+      "verification_key_sha256": "7584428d0ce2d70fd3f11e2ead87c22673c6da191d5f970610a592d1da21f9ce"
+    },
+    "incident": {
+      "classification": "CHECKPOINT_AHEAD",
+      "consumed": [
+        {
+          "approval_commitment": "d2a92d261bc6f5574296e812f2233774179835d2817a9c3f846d4a11b9737f04",
+          "case_commitment": "fbb1c595317ce960d50658e535f6ae08289b7b680d5d63742dcc39644ec6480f"
+        }
+      ],
+      "custody_integrity": "verified",
+      "disposition": "freeze_quarantine_preserve_and_seek_independent_approval",
+      "incident_disposition_ref": null,
+      "journal_id": "71345522-9839-4d1e-ae13-e1f20296aefe",
+      "journal_integrity": "verified_internal_chain",
+      "last_common": [
+        0,
+        "0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "local": [
+        0,
+        "0000000000000000000000000000000000000000000000000000000000000000"
+      ],
+      "trusted_custody": [
+        2,
+        "9020440add3b4230824d2d1b1c436b088a1541ba97e479a16d8393d86d9070f3",
+        "21acf6329f78b1a68cc3c7a711ce24903196c2893b828548c75157f6f1af9acf"
+      ],
+      "unresolved": [
+        "9b4514a31a149122ff4be7aa005ab1995a6d1b05189a0dd68b3bf581a3fff9d6"
+      ]
+    },
+    "outcomes": [
+      "accepted",
+      "custody_history_conflict"
+    ]
+  },
+  "process_death_preserves_custodian_only_consumption": {
+    "classification": "CHECKPOINT_AHEAD",
+    "consumed": [
+      {
+        "approval_commitment": "cb3b592382f84bdf470702cc43cf4c76cacb412670b3705fae6b640687daec47",
+        "case_commitment": "23efe5ab5821085070983764b9ac6f0969b206da2d23571e2e2d26dd05c32d36"
+      }
+    ],
+    "custody_integrity": "verified",
+    "disposition": "freeze_quarantine_preserve_and_seek_independent_approval",
+    "incident_disposition_ref": null,
+    "journal_id": "946a4fdb-6c2a-4ecf-993e-929fb4d7efd6",
+    "journal_integrity": "verified_internal_chain",
+    "last_common": [
+      0,
+      "0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "local": [
+      0,
+      "0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "trusted_custody": [
+      2,
+      "2c20c686c4da9c1a728459be75b3cd2d4ab0d738d2d45075e7ff5990cea07248",
+      "192da3ac4058367feacf7e9c86b9569605ca3c22944ffbb3562f3ec7bd313ef9"
+    ],
+    "unresolved": [
+      "b48ce31f546dbd51b1130c30deb434f64a3aba05e9114306782b07f9f97828ed"
+    ]
+  },
+  "scope": "disposable synthetic data; logically separate custody and witness",
+  "signed_restore_preserves_ledger_and_custody_failure_blocks_side_effects": {
+    "balance_kobo": 7498,
+    "custody": {
+      "custody_event_range": [
+        0,
+        5
+      ],
+      "journal_id": "9d10131c-f0b3-4700-b023-3817fd9fb143",
+      "latest_witness": [
+        5,
+        "e14d75e4cbd30677a1900fa70259959aea3a25789cc125173e13ea9a29d2cd64",
+        "d25069adf24989cc15bb2ff7d423152df9620ac5e131a98136eab1127e3bb03b"
+      ],
+      "receipt_states": [
+        "GENESIS",
+        "CONSUMED",
+        "RESTORING",
+        "PUBLISHED",
+        "ADMITTED"
+      ],
+      "verification": "verified",
+      "verification_key_sha256": "24a2f46c16e98fc1b8f6ac6647ed537d40c8e8178b9d993fcb89912e8aeb5a91"
+    },
+    "recovery": {
+      "by_stage": {
+        "prepared": 1,
+        "rejected": 1,
+        "verified": 1
+      },
+      "records": 3
+    },
+    "sources_unchanged": true
+  },
+  "tests_executed": [
+    {
+      "name": "test_conflicting_checkpoint_processes_and_rewind",
+      "result": "passed"
+    },
+    {
+      "name": "test_consumed_approval_is_bound_to_custody_even_with_empty_journal",
+      "result": "passed"
+    },
+    {
+      "name": "test_process_death_preserves_custodian_only_consumption",
+      "result": "passed"
+    },
+    {
+      "name": "test_read_only_divergence_classifies_without_repair",
+      "result": "passed"
+    },
+    {
+      "name": "test_signed_history_denies_tamper_and_stale_custody_key",
+      "result": "passed"
+    },
+    {
+      "name": "test_signed_restore_preserves_ledger_and_custody_failure_blocks_side_effects",
+      "result": "passed"
+    }
+  ]
+}

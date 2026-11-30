@@ -48,13 +48,13 @@ class TestSignedAdmission(unittest.TestCase):
                             backup_id="synthetic-backup-12", source_id="synthetic-source",
                             capture_event="synthetic-capture", capture_sequence=12,
                             custody_sha256=trust.sha({"custodian": "synthetic-backup-custodian", "transfer": "fixture"}),
-                            target_id="synthetic-restore-target",
                             sqlite_runtime=sqlite3.sqlite_version, epoch=1, versions=[1, 2, 3])
         for binding in ("backup", "frozen", "fence", "readiness", "reconciliation"):
             self.context[f"{binding}_sha256"] = trust.sha(binding)
         journal_root = TemporaryDirectory(prefix="kld-signed-decisions-")
         self.addCleanup(journal_root.cleanup)
         self.registry = DecisionRegistry._initialize(Path(journal_root.name))
+        self.context["target_id"] = trust.custody_target_id(self.registry)
 
     def signed(self, changes=None, omit=None):
         claims = {**self.context, "case_id": str(uuid4()), "approval_id": str(uuid4()),
