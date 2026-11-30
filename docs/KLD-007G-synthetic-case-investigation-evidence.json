@@ -1,0 +1,70 @@
+{
+  "denied_examples": [
+    "unknown operator or financial session",
+    "wrong or revoked reviewer",
+    "self approval",
+    "scope substitution",
+    "expired or closed case",
+    "snapshot substitution",
+    "audit failure",
+    "unauthorized SQL",
+    "revocation before disclosure"
+  ],
+  "scope": "disposable synthetic operator, reviewer and financial fixture",
+  "successful_case": {
+    "audit_head": "f83921b425eb7b4c331f5e0189efb05c3e3795b2ed4e7eb6120e80ca30f8db69",
+    "balance_kobo": 7498,
+    "recovery_records": 3,
+    "result": {
+      "audit_id": "2dfad377-24ea-4953-b7d5-bd31222f5b7b",
+      "case_id": "d8b19998-e709-46b6-86c8-43b9239d4a83",
+      "classification": "committed_match",
+      "committed_match": true,
+      "snapshot_sha256": "380df2f6a7ce1cb2e0ea34584f3b71d219afd5902ae4e4262e82e751c51ca2d0",
+      "verified_at": 1800000000
+    },
+    "snapshot_and_source_preserved": true
+  },
+  "tests_executed": [
+    {
+      "name": "test_audit_failure_prevents_read_or_disclosure_and_tamper_is_detected",
+      "result": "passed"
+    },
+    {
+      "name": "test_credentials_roles_revocation_and_case_lifecycle",
+      "result": "passed"
+    },
+    {
+      "name": "test_current_grants_rechecked_before_verification_and_after_read",
+      "result": "passed"
+    },
+    {
+      "name": "test_exact_case_minimal_result_and_revoked_initiator",
+      "result": "passed"
+    },
+    {
+      "name": "test_revocation_after_reservation_denies_opening_snapshot",
+      "result": "passed"
+    },
+    {
+      "name": "test_scope_substitution_and_enumeration_are_denied_before_snapshot",
+      "result": "passed"
+    },
+    {
+      "name": "test_signed_approval_denies_self_unknown_wrong_role_and_invalid_claims",
+      "result": "passed"
+    },
+    {
+      "name": "test_snapshot_authorizer_denies_modifications_and_attachment",
+      "result": "passed"
+    },
+    {
+      "name": "test_snapshot_identity_change_during_read_does_not_disclose_success",
+      "result": "passed"
+    },
+    {
+      "name": "test_snapshot_replacement_corruption_and_unresolved_outcomes",
+      "result": "passed"
+    }
+  ]
+}
