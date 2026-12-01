@@ -21,7 +21,7 @@ def publish(path, raw):
         require(bounded_read(path) == raw, "CONFLICTING_OUTPUT")
 
 
-def prepare(archive_key, output):
+def prepare(archive_key, output, approvers=()):
     # The producer fixture holds no private key corresponding to the supplied archive key.
     from tests.test_conversation_cross_host_recovery import TestCrossHostRootRecovery
 
@@ -29,6 +29,11 @@ def prepare(archive_key, output):
     try:
         fixture.setUp()
         anchor = {**fixture.anchor, "archive": public_key(bounded_read(archive_key).hex()).hex(), "head": ZERO}
+        if approvers:
+            require(len(approvers) == 3, "RECOVERY_QUORUM_UNAVAILABLE")
+            anchors = {identity: public_key(bounded_read(path).hex()).hex() for identity, path in approvers}
+            anchor = {**anchor, "approvers": anchors}
+        validated_anchor(anchor)
         observer = Observer(fixture.observer.private, anchor, fixture.environment.continuity,
                             fixture.environment.emergency, lambda: fixture.now)
         observation = observer.checkpoint(fixture.policy)
@@ -67,6 +72,7 @@ def main():
     producer = commands.add_parser("prepare")
     producer.add_argument("--archive-public", type=Path, required=True)
     producer.add_argument("--output", type=Path, required=True)
+    producer.add_argument("--approver", action="append", nargs=2, default=[], metavar=("IDENTITY", "PUBLIC_DER"))
     custodian = commands.add_parser("receive")
     for name in ("store", "anchor", "observation", "archive-private", "output"):
         custodian.add_argument("--" + name, type=Path, required=True)
@@ -74,7 +80,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.command == "prepare":
-            result = prepare(args.archive_public, args.output)
+            result = prepare(args.archive_public, args.output, args.approver)
         else:
             result = receive(args.store, args.anchor, args.anchor_sha256, args.observation,
                              args.archive_private, args.output)
