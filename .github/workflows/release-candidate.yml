@@ -52,6 +52,8 @@ jobs:
           KUDILEDGER_SITE=https://localhost:9443 KUDILEDGER_HTTP_PORT=9080 \
             "$work/caddy" validate --config deploy/staging/Caddyfile --adapter caddyfile
           bash scripts/check_staging_units.sh
+      - name: Enforce sandbox UID and filesystem boundaries
+        run: sudo -n -- /usr/bin/python3 scripts/sandbox_identity_permissions.py
       - name: Run full synthetic suite
         shell: bash
         run: |
