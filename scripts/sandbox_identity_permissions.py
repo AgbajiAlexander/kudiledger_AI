@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 
-ROLES = ("producer", "custodian", "witness", "root", "recovery", "archive", "reviewer", "verifier")
+ROLES = ("producer", "custodian", "witness", "root", "recovery", "approver-a", "approver-b", "approver-c", "archive", "reviewer", "verifier")
 CHILD = """
 import json, os, sqlite3, subprocess, sys
 from contextlib import closing

@@ -14,6 +14,8 @@ OBSERVATION = b"KLD cross-host observation v1\0"
 RETAINED = b"KLD cross-host retention v1\0"
 APPROVAL = b"KLD cross-host root recovery approval v1\0"
 ACTIVATION = b"KLD cross-host replacement possession v1\0"
+DISABLE = b"KLD cross-host disable recovery approver v1\0"
+QUORUM = "RECOVERY_QUORUM_UNAVAILABLE"
 RECOVERY_REQUIRED = "TRUST_RECOVERY_REQUIRED"
 STALE = "TRUST_HEAD_STALE"
 UNAVAILABLE = "EXTERNAL_WITNESS_UNAVAILABLE"
@@ -32,6 +34,7 @@ class History:
     vector: dict | None
     incident: str | None = None
     transition: dict | None = None
+    disabled: tuple = ()
 
 
 def uuid(value):
@@ -80,6 +83,23 @@ def validate_vector(vector, previous):
         require(vector["custody"] == previous["custody"], STALE)
 
 
+def require_quorum(approvals, claim, anchor, disabled, domain):
+    require(type(approvals) is list and 2 <= len(approvals) <= 3, QUORUM)
+    identities = set()
+    for approval in approvals:
+        identity = approval["identity"]
+        require(set(approval) == {"identity", "signature"} and identity in anchor["approvers"]
+                and identity not in disabled and identity not in identities, QUORUM)
+        checked_wire({"body": claim, "signature": approval["signature"]},
+                     public_key(anchor["approvers"][identity]), domain)
+        identities.add(identity)
+
+
+def disable_claim(state, anchor, identity):
+    return {"version": 1, "domain": anchor["domain"], "external": state.head,
+            "identity": identity, "reason": "compromise"}
+
+
 def advance(state, observation, anchor, root_keys):
     event = checked_wire(observation, public_key(anchor["observer"]), OBSERVATION)
     require(set(event) == {"version", "id", "domain", "sources", "authority", "sequence", "previous",
@@ -112,16 +132,18 @@ def advance(state, observation, anchor, root_keys):
         require(replacement not in root_keys and replacement != state.root and
                 replacement not in {root for _, root in state.epochs}
                 and claim == root_claim(state, anchor, state.incident, replacement), TRANSITION)
-        require(type(approvals) is list and 2 <= len(approvals) <= 3, TRANSITION)
-        identities = set()
-        for approval in approvals:
-            identity = approval["identity"]
-            require(set(approval) == {"identity", "signature"} and
-                    identity in anchor["approvers"] and identity not in identities, TRANSITION)
-            checked_wire({"body": claim, "signature": approval["signature"]},
-                         public_key(anchor["approvers"][identity]), APPROVAL)
-            identities.add(identity)
+        require_quorum(approvals, claim, anchor, state.disabled, APPROVAL)
         return replace(state, phase="approved", transition=claim)
+    if kind == "disable_approver":
+        require(state.phase in {"active", "declared", "approved"} and state.vector is not None
+                and set(payload) == {"claim", "approvals"}, TRANSITION)
+        claim = payload["claim"]
+        identity = claim["identity"]
+        require(identity in anchor["approvers"] and identity not in state.disabled
+                and claim == disable_claim(state, anchor, identity), TRANSITION)
+        require_quorum(payload["approvals"], claim, anchor, (*state.disabled, identity), DISABLE)
+        return replace(state, disabled=(*state.disabled, identity), transition=None,
+                       phase="declared" if state.phase == "approved" else state.phase)
     if kind == "activate":
         require(state.phase == "approved" and set(payload) == {"claim", "proof"}
                 and payload["claim"] == state.transition, TRANSITION)
