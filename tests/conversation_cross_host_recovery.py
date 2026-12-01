@@ -15,13 +15,16 @@ from tests.conversation_trust_envelope import digest
 
 
 class ExternalArchive:
+    SCHEMA = """CREATE TABLE retained(sequence INTEGER PRIMARY KEY, request TEXT UNIQUE NOT NULL,
+            record BLOB NOT NULL) STRICT"""
+    GUARD = "sequence=NEW.sequence OR request=NEW.request"
+
     def __init__(self, path, anchor, private, clock):
         self.path, self.private, self.clock = path, private, clock
         self.anchor = parse(canonical(anchor))
 
     def initialize(self):
-        initialize(self.path, """CREATE TABLE retained(sequence INTEGER PRIMARY KEY, request TEXT UNIQUE NOT NULL,
-            record BLOB NOT NULL) STRICT""", "retained", "sequence=NEW.sequence OR request=NEW.request")
+        initialize(self.path, self.SCHEMA, "retained", self.GUARD)
 
     def _load(self, db):
         records = []
@@ -151,7 +154,8 @@ class RootCeremony:
 
     def declaration(self, policy, expected, incident, reason):
         state = self.current(policy, expected)
-        return self.observer.sign(state, "declare", {"incident": incident, "affected": digest(state.root),
+        with self.observer.emergency._unfrozen():
+            return self.observer.sign(state, "declare", {"incident": incident, "affected": digest(state.root),
                                                      "reason": reason, "vector": state.vector})
 
     def approve(self, policy, expected, claim, approvals):

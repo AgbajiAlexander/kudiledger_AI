@@ -115,13 +115,25 @@ class Emergency:
         records, previous = [], ZERO
         for row in db.execute("SELECT sequence,incident,step,audit FROM incidents ORDER BY sequence"):
             event = parse(row[3])
-            body = checked_wire(event, self.registry.root, INCIDENT)
+            body = self._verify_incident(event)
             require((body["sequence"], body["incident"], body["step"], body["previous"]) ==
                     (*tuple(row)[:3], previous) and body["sequence"] == len(records) + 1,
                     "TRUST_RECOVERY_REQUIRED")
             records.append(body)
             previous = sha(event)
         return records, previous
+
+    def _verify_incident(self, event):
+        require(event["body"]["version"] == 1, "TRUST_RECOVERY_REQUIRED")
+        return checked_wire(event, self.registry.root, INCIDENT)
+
+    def _seal_incident(self, record):
+        event = wire(self.registry.private, INCIDENT, record)
+        self._verify_incident(event)
+        return event
+
+    def _check_epoch(self, events):
+        pass
 
     @contextmanager
     def _unfrozen(self):
@@ -175,6 +187,7 @@ class Emergency:
         with self.registry._db(write=True) as db:
             records, previous = self._read(db)
             events = {row["step"]: row for row in records if row["incident"] == incident}
+            self._check_epoch(events)
             if step in events:
                 prior = events[step]
                 require(prior["request"] == commitment, "TRUST_RECOVERY_REQUIRED")
@@ -210,8 +223,7 @@ class Emergency:
                 "registry_before": view.head, "registry_after": head, "witness": policy["witness"],
                 "timestamp": self.clock().isoformat(), "continuity": "VERIFIED",
             }
-            event = wire(self.registry.private, INCIDENT, record)
-            checked_wire(event, self.registry.root, INCIDENT)
+            event = self._seal_incident(record)
             self._insert(db, record, event)
         return record
 
