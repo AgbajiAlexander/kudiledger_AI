@@ -132,6 +132,11 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     output = commands.add_parser("report")
     output.add_argument("--output", required=True)
+    signoff = commands.add_parser("review-signoff")
+    for field in ("report", "trust", "trust-sha256"):
+        signoff.add_argument("--" + field, required=True)
+    signoff.add_argument("--signoffs")
+    signoff.add_argument("--signoff-head")
     for name in ("retain", "request-root", "approve-root", "verify-quorum", "record-restoration", "check-restoration"):
         command = commands.add_parser(name)
         for item in ("archive", "anchor", "anchor-sha256"):
@@ -172,6 +177,13 @@ def main():
             publish(target, raw)
             result = {"status": "EXERCISE_COMPLETE", "report": digest(raw),
                       "cross_host": "NOT_VERIFIED", "domain": result["report"]["domain"]}
+        elif args.command == "review-signoff":
+            from tests.conversation_admin_signoff import review
+
+            entries = parse(read(args.signoffs)) if args.signoffs else {"version": 1, "records": []}
+            require(set(entries) == {"version", "records"} and entries["version"] == 1, "SIGNOFF_CONFLICT")
+            result = review(read(args.report), read(args.trust), args.trust_sha256,
+                            records=entries["records"], signoff_head=args.signoff_head)
         elif args.command in {"record-restoration", "check-restoration"}:
             result = restoration(args)
         else:
