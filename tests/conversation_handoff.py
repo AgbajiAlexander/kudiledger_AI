@@ -76,7 +76,7 @@ class Handoff:
                       approval.signature, receipt.content, receipt.signature, finding.classification,
                       finding.evidence, finding.original_id)
 
-    def _operation(self, action, case_id, token, history, approval, handoff=None, confirmation=None):
+    def _operation(self, action, case_id, token, history, approval, handoff=None, confirmation=None, *, export=None):
         # Ledger and conversation lock ordering matches dispatch and coordinated capture.
         with self.custody.current() as current, self.live.conversation._transaction(read=action == "retrieve") as db, \
                 self.live._ledger() as financial:
@@ -113,7 +113,12 @@ class Handoff:
                     record = (handoff, case["reviewer"], bundle.commitment,
                               _timestamp(self.live.conversation.clock()), 1)
                     db.execute("INSERT INTO evidence_acknowledgements VALUES (?,?,?,?,?,?)", (*record, sha(record)))
-            return replace(bundle, handoff=handoff)
+            released = replace(bundle, handoff=handoff)
+            if export is not None:
+                if case["reveal"] or previous is None:
+                    raise PermissionError("DISCLOSURE_UNAUTHORIZED")
+                return export(released, case["reviewer"], case["digest"], row["digest"], previous["digest"])
+            return released
 
     @staticmethod
     def _record(db, record):
@@ -127,3 +132,7 @@ class Handoff:
 
     def acknowledge(self, case, token, history, approval, handoff, confirmation):
         return self._operation("ack", case, token, history, approval, handoff, confirmation)
+
+    def export_redacted(self, case, token, history, approval, handoff, export):
+        """Run the fixture exporter before releasing the live authorization snapshot."""
+        return self._operation("retrieve", case, token, history, approval, handoff, export=export)

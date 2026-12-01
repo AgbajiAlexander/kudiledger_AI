@@ -1,13 +1,14 @@
 # KLD-008 context
 
-- Current milestone is KLD-008B Slice 4 on feature/KLD-008B-independent-evidence-custody.
-- Approved baseline 9caa5241b13c04d738e6740e2bb9b28e83c0e61c. Exact post-merge workflow 46498746536 passed.
-- tests/conversation_custody.py implements a signed observer freeze, producer spool, accepted custody chain, and separate monotonic latest register.
-- tests/conversation_handoff.py rechecks latest paired evidence and current case authorization and records append-only delivery and acknowledgement.
-- tests/test_conversation_custody.py covers tampering, prefix rewrites, process exits, concurrency, revocation and byte-for-byte preservation of the ledger in the handoff drill.
-- docs/KLD-008B-independent-evidence-custody.md records authority boundaries, custody and handoff formats, and operational limits.
-- No operation writes or replays financial records. The Slice 3 investigator owns financial classification. Cross-store capture uses writer reservations and standalone backups.
-- Test roles share an OS account. Production custody still needs independent service identities, signing controls, retained witnesses, and recovery drills.
-- Focused suite passed 54 tests in 151.942 s. The full Windows release suite passed 403 tests in 492.484 s, including staging browser. Dependency audit, tracked-file, JavaScript and Git diff checks passed.
-- Use git rev-parse HEAD for the review SHA and the [branch workflow runs](https://github.com/AgbajiAlexander/kudiledger_AI/actions?query=branch%3Afeature%2FKLD-008B-independent-evidence-custody) for exact-head CI.
-- Stop for AI-assisted review and manual product-owner approval. D01-D11 remain open. Operational activation and real onboarding remain NO-GO.
+- Current milestone is KLD-008B Slice 5 on feature/KLD-008B-service-identity-offline-verification.
+- Approved baseline 28761b4601da4be61780753aa08881ea1da8dca8. Exact post-merge workflow 46600711100 passed.
+- tests/conversation_identity.py holds the root-signed append-only registry, lifecycle verification and public registry reader.
+- tests/conversation_evidence_export.py manages signed checkpoint continuity and authorized redacted export. tests/conversation_handoff.py supplies the live case and audit under its authorization snapshot.
+- tests/conversation_offline_evidence.py and tests/verify_conversation_evidence.py verify bounded canonical evidence and independently pinned trust without opening a ledger or contacting a service.
+- tests/test_conversation_offline_evidence.py covers role failures, rotation, recovery, stale trust, malformed inputs, process exits and financial non-mutation.
+- docs/KLD-008B-service-identity-offline-verification.md describes the protocol, CLI and deployment gaps.
+- Historical signatures require a trusted witnessed checkpoint. V1 exports redacted acknowledged cases only. Its financial classification is an authenticated report.
+- The fixture models separate credentials and interfaces under one OS account. Production still needs independent service administration, protected keys and trust distribution.
+- Final focused suite passed 62 tests in 198.434 s. Full Windows suite passed 411 in 645.530 s, including staging browser. Dependency audit, tracked-file, JavaScript and Git diff checks passed.
+- Use git rev-parse HEAD for the review SHA and the [branch workflow runs](https://github.com/AgbajiAlexander/kudiledger_AI/actions?query=branch%3Afeature%2FKLD-008B-service-identity-offline-verification) for exact-head CI.
+- Stop for AI-assisted review and manual owner approval. D01-D11 remain open. Operational activation and real onboarding remain NO-GO.
