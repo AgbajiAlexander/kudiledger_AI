@@ -247,13 +247,16 @@ class IdentityRegistry(RegistryReader):
 
     def change(self, change, expected):
         with self._db(write=True) as db:
-            records = self._records(db)
-            RegistryView(records, self.root, self.recovery, expected)
-            event = wire(self.private, ROOT, {"version": 1, "sequence": len(records) + 1,
-                                            "previous": expected, "change": change})
-            head = sha(event)
-            RegistryView(records + [event], self.root, self.recovery, head)
-            self._insert(db, len(records) + 1, event)
+            return self._change(db, change, expected)
+
+    def _change(self, db, change, expected):
+        records = self._records(db)
+        RegistryView(records, self.root, self.recovery, expected)
+        event = wire(self.private, ROOT, {"version": 1, "sequence": len(records) + 1,
+                                        "previous": expected, "change": change})
+        head = sha(event)
+        RegistryView(records + [event], self.root, self.recovery, head)
+        self._insert(db, len(records) + 1, event)
         return head
 
     @staticmethod
