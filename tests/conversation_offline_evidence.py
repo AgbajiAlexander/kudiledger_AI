@@ -136,7 +136,7 @@ def verify_chain(chain, view, policy):
     return previous, previous_witness
 
 
-def verify(raw, trust, pin):
+def verify(raw, trust, pin, *, epochs=()):
     progress = {}
     try:
         require(hashlib.sha256(trust).hexdigest() == pin, "UNTRUSTED_SIGNER")
@@ -152,7 +152,7 @@ def verify(raw, trust, pin):
         require(set(package) == {"version", "id", "registry", "chain", "manifest", "approval", "grant",
                                  "handoff", "ack", "export"} and package["version"] == 1
                 and str(UUID(package["id"])) == package["id"], "EVIDENCE_TAMPERED")
-        view = RegistryView(package["registry"], root, recovery, policy["registry"])
+        view = RegistryView(package["registry"], root, recovery, policy["registry"], epochs=epochs)
         checkpoint, witness = verify_chain(package["chain"], view, policy)
         progress["continuity"] = "ATTESTED_PAIR"
         if policy["witness"] is not None and policy["witness"] != witness:
