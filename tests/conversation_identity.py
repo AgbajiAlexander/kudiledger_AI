@@ -86,13 +86,16 @@ def checked_wire(item, key, domain):
 
 
 class RegistryView:
-    def __init__(self, records, root, recovery, expected):
+    def __init__(self, records, root, recovery, expected, *, epochs=()):
         require(type(records) is list and len(records) <= 128, "TRUST_CHAIN_INCOMPLETE")
         self.keys, self.active, self.roles, self.fingerprints = {}, {}, {}, {root, recovery}
+        self.epochs = tuple(epochs)
+        self.fingerprints.update(replacement for _, replacement in self.epochs)
+        self.root = root
         self.heads = [ZERO]
         self.sequence = 0
         for item in records:
-            event = checked_wire(item, root, ROOT)
+            event = checked_wire(item, self.root_at(self.sequence + 1), ROOT)
             require(set(event) == {"version", "sequence", "previous", "change"} and event["version"] == 1
                     and event["sequence"] == self.sequence + 1 and event["previous"] == self.heads[-1],
                     "TRUST_CHAIN_INCOMPLETE")
@@ -100,6 +103,14 @@ class RegistryView:
             self._apply(event["change"], event["previous"], recovery)
             self.heads.append(sha(item))
         require(self.heads[-1] == expected, "TRUST_CHAIN_INCOMPLETE")
+
+    def root_at(self, sequence):
+        root = self.root
+        for boundary, replacement in self.epochs:
+            if boundary > sequence:
+                break
+            root = replacement
+        return root
 
     @property
     def head(self):
@@ -188,9 +199,10 @@ def service_sign(private, kid, view, operation, payload, expected):
 class RegistryReader:
     """Public registry handle for independently provisioned service processes."""
 
-    def __init__(self, path, root, recovery):
+    def __init__(self, path, root, recovery, *, epochs=()):
         require(root != recovery, "TRUST_RECOVERY_REQUIRED")
         self.path, self.root, self.recovery = Path(path), root, recovery
+        self.epochs = tuple(epochs)
 
     @contextmanager
     def _db(self, *, write=False):
@@ -211,7 +223,7 @@ class RegistryReader:
     def snapshot(self, expected):
         with self._db() as db:
             records = self._records(db)
-            yield records, RegistryView(records, self.root, self.recovery, expected)
+            yield records, RegistryView(records, self.root, self.recovery, expected, epochs=self.epochs)
 
     def read(self, expected):
         try:
@@ -223,12 +235,12 @@ class RegistryReader:
 class IdentityRegistry(RegistryReader):
     """Root-side append-only registry. The independently pinned head is supplied out of band."""
 
-    def __init__(self, path, root, recovery, private):
-        super().__init__(path, root, recovery)
+    def __init__(self, path, root, recovery, private, *, epochs=()):
+        super().__init__(path, root, recovery, epochs=epochs)
         self.private = private
 
     def reader(self):
-        return RegistryReader(self.path, self.root, self.recovery)
+        return RegistryReader(self.path, self.root, self.recovery, epochs=self.epochs)
 
     def initialize(self):
         with self.path.open("xb"):
@@ -251,11 +263,11 @@ class IdentityRegistry(RegistryReader):
 
     def _change(self, db, change, expected):
         records = self._records(db)
-        RegistryView(records, self.root, self.recovery, expected)
+        RegistryView(records, self.root, self.recovery, expected, epochs=self.epochs)
         event = wire(self.private, ROOT, {"version": 1, "sequence": len(records) + 1,
                                         "previous": expected, "change": change})
         head = sha(event)
-        RegistryView(records + [event], self.root, self.recovery, head)
+        RegistryView(records + [event], self.root, self.recovery, head, epochs=self.epochs)
         self._insert(db, len(records) + 1, event)
         return head
 

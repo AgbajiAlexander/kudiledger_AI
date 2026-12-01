@@ -119,7 +119,7 @@ class EvidenceExporter:
             }
             document["export"] = self.credential.sign(view, "export", sha(document), expected_registry)
             raw, trust = canonical(document), canonical(policy)
-            result = verify(raw, trust, hashlib.sha256(trust).hexdigest())
+            result = verify(raw, trust, hashlib.sha256(trust).hexdigest(), epochs=view.epochs)
             require(result.status == "VERIFIED", result.status)
             with database(self.path, read=False) as db:
                 require(self.policy() == policy, "TRUST_CHAIN_INCOMPLETE")
