@@ -1,3 +1,4 @@
+from app.conversation.transaction_drafts import draft
 from app.db.ledger import from_kobo
 from app.services.reversals import ReversalLedger
 
@@ -98,6 +99,14 @@ class StatementLedger(ReversalLedger):
                 running_balance == authoritative_balance
             ),
         }
+
+    def draft_business_transaction(self, token, business_id, text):
+        with self._authorized_read(token, business_id) as db:
+            def find_customers(name):
+                rows = db.execute("SELECT id, name FROM customers WHERE business_id = ?", (business_id,))
+                return [row["id"] for row in rows if row["name"].casefold() == name.casefold()]
+
+            return draft(text, find_customers)
 
     def list_business_customers(self, token, business_id):
         """Return customers with their current debt balances."""

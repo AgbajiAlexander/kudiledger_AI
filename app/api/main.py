@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import json
 import os
 import re
 import time
@@ -681,6 +682,24 @@ def create_app(database_path=None, *, require_https=None, account_mail=None):
             )
         )
 
+
+    @app.post("/api/v1/businesses/{business_id}/transaction-drafts")
+    async def draft_transaction(business_id: str, request: Request, token: str = Depends(require_token)):
+        body = bytearray()
+        async for chunk in request.stream():
+            if len(body) + len(chunk) > 4096:
+                raise HTTPException(status_code=413, detail="Draft request is too large")
+            body.extend(chunk)
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (ValueError, RecursionError):
+            raise HTTPException(status_code=422, detail="Enter one transaction description") from None
+        if (type(payload) is not dict or set(payload) != {"text"} or type(payload["text"]) is not str
+                or not 1 <= len(payload["text"]) <= 500 or not payload["text"].strip()):
+            raise HTTPException(status_code=422, detail="Enter 1 to 500 characters")
+        return await run_in_threadpool(
+            run_protected, lambda: ledger.draft_business_transaction(token, business_id, payload["text"])
+        )
 
     @app.get("/api/v1/businesses/{business_id}/customers")
     def list_business_customers(

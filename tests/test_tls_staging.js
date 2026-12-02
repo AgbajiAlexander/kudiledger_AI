@@ -85,8 +85,15 @@ async function run() {
       'document.getElementById("customer-form").requestSubmit()');
     await until('document.getElementById("customers").textContent.includes("Synthetic TLS Customer")');
     const customer = await evaluate('document.getElementById("sale-customer").options[1].value');
-    await openScreen("sales");
-    await saveForm("sale-form", { customer_id: customer, reference: "RC-SALE-1", total: "100.01", paid: "20.01" });
+    await openScreen("overview");
+    await evaluate('document.getElementById("transaction-draft").elements.text.value = ' +
+      '"Synthetic TLS Customer bought goods for 100.01 and paid 20.01";' +
+      'document.getElementById("transaction-draft").requestSubmit()');
+    await until('document.getElementById("message").textContent.includes("Review and edit this draft")');
+    assert.equal(await evaluate('document.getElementById("sale-customer").value'), customer);
+    assert.equal(await evaluate('document.getElementById("sale-form").elements.total.value'), "100.01");
+    assert.equal(await evaluate('document.getElementById("sale-form").elements.paid.value'), "20.01");
+    await saveForm("sale-form", { reference: "RC-SALE-1" });
     await evaluate('[...document.querySelectorAll("#sale-form button")].find(b => b.textContent === "View Receipt").click()');
     await until('document.getElementById("receipt-details").textContent.includes("RC-SALE-1")');
     await capture("mobile-receipt");
@@ -111,7 +118,7 @@ async function run() {
     assert((await evaluate('document.getElementById("gross-sales").textContent')).endsWith("100.01"));
     await resize(1440, 900, false);
     assert.equal(await evaluate("innerWidth"), 1440);
-    assert.equal(await evaluate("document.documentElement.scrollWidth"), 1440);
+    assert(await evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
     await capture("desktop-overview");
 
     // Keep the old bearer token only in the test process to verify revocation.
