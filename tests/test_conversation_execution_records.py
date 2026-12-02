@@ -90,3 +90,47 @@ class TestExecutionRecords(unittest.TestCase):
     def test_interrupted_stage_cannot_be_passed(self):
         self.bundle["stages"]["15"]["result"] = "ACKNOWLEDGEMENT_PENDING"
         self.assert_rejected("stages", "15", "STAGE_NOT_PASSED")
+
+    def test_repinned_malformed_execution_records(self):
+        for group, name, field, malformed, code in (
+            ("stages", "2", "audit", (None, [], 12, "bad"), "MANIFEST_INVALID"),
+            ("probes", PROBES[0], "audit", (None, {}, False), "MANIFEST_INVALID"),
+            ("stages", "1", "hosts", (None, [], "source"), "HOST_PREFLIGHT_FAILED"),
+            ("stages", "17", "before", (None, [], "ledger", {"ledger": "34" * 32}), "FINANCIAL_BYTES_CHANGED"),
+            ("stages", "17", "after", (None, [], 12), "FINANCIAL_BYTES_CHANGED"),
+        ):
+            record = self.bundle[group][name]
+            original = record.pop(field)
+            with self.subTest(group=group, name=name, field=field, missing=True):
+                self.assert_rejected(group, name, "STAGE_NOT_PASSED" if name in {"1", "17"} else code)
+            for value in malformed:
+                with self.subTest(group=group, name=name, field=field, value=value):
+                    record[field] = value
+                    self.assert_rejected(group, name, code)
+            record[field] = original
+            self.manifest[group][name] = sha(record)
+
+    def test_repinned_nested_types_and_invalid_principals(self):
+        stage = self.bundle["stages"]["1"]
+        old = stage["hosts"]["source"]
+        for invalid in (None, [], 19, list(old), {**old, "principal": []}, {**old, "principal": "bad"}):
+            with self.subTest(host=invalid):
+                stage["hosts"]["source"] = invalid
+                self.assert_rejected("stages", "1", "HOST_PREFLIGHT_FAILED")
+        stage["hosts"]["source"] = old
+        self.manifest["stages"]["1"] = sha(stage)
+        probe = self.bundle["probes"][PROBES[0]]
+        original = probe["principal"]
+        for invalid in ([], 17, "bad"):
+            with self.subTest(principal=invalid):
+                probe["principal"] = invalid
+                self.assert_rejected("probes", PROBES[0], "PROBE_NOT_DENIED")
+        probe["principal"] = original
+        self.manifest["probes"][PROBES[0]] = sha(probe)
+        self.bundle["stages"]["17"]["after"]["wal"] = {}
+        self.assert_rejected("stages", "17", "MANIFEST_INVALID")
+
+    def test_unexpected_bundle_types(self):
+        for value in (None, 1, [], ["version", "stages", "probes"], {"version": True}):
+            with self.subTest(value=value), self.assertRaisesRegex(VerificationError, "OBSERVATION_CONFLICT"):
+                verify_records(self.manifest, self.report, value)

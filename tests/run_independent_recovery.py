@@ -144,7 +144,7 @@ def main():
     for field in ("manifest", "manifest-sha256", "report", "trust", "trust-sha256", "signoff-head"):
         manifest.add_argument("--" + field, required=True)
     manifest.add_argument("--signoffs")
-    manifest.add_argument("--execution-records", help="Check the 19 stage and 10 probe records behind the manifest")
+    manifest.add_argument("--execution-records", help="Check 19 stage and 10 probe record commitments. Audit files and provenance require separate review.")
     for name in ("retain", "request-root", "approve-root", "verify-quorum", "record-restoration", "check-restoration"):
         command = commands.add_parser(name)
         for item in ("archive", "anchor", "anchor-sha256"):
