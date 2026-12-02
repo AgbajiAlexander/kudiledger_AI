@@ -144,6 +144,7 @@ def main():
     for field in ("manifest", "manifest-sha256", "report", "trust", "trust-sha256", "signoff-head"):
         manifest.add_argument("--" + field, required=True)
     manifest.add_argument("--signoffs")
+    manifest.add_argument("--execution-records", help="Check 19 stage and 10 probe record commitments. Audit files and provenance require separate review.")
     for name in ("retain", "request-root", "approve-root", "verify-quorum", "record-restoration", "check-restoration"):
         command = commands.add_parser(name)
         for item in ("archive", "anchor", "anchor-sha256"):
@@ -204,8 +205,16 @@ def main():
             if args.command == "review-manifest":
                 from tests.conversation_exercise_manifest import accept
 
-                result = accept(read(args.manifest), args.manifest_sha256, read(args.report), read(args.trust),
+                manifest_raw, report_raw = read(args.manifest), read(args.report)
+                result = accept(manifest_raw, args.manifest_sha256, report_raw, read(args.trust),
                                 args.trust_sha256, entries["records"], args.signoff_head)
+                if args.execution_records:
+                    from tests.conversation_execution_records import verify_records
+
+                    result.update(verify_records(parse(manifest_raw), parse(report_raw),
+                                                 parse(read(args.execution_records))))
+                else:
+                    result["observation_records"] = "NOT_VERIFIED"
             else:
                 result = review(read(args.report), read(args.trust), args.trust_sha256,
                                 records=entries["records"], signoff_head=args.signoff_head)
