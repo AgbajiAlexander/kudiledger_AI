@@ -198,8 +198,11 @@ class TestStaffInvitations(unittest.TestCase):
                 url = route.path.format(business_id=self.business, customer_id="customer", attempt_id="attempt")
                 for method in route.methods:
                     with self.subTest(role=role, method=method, path=route.path):
+                        body = payload if method == "POST" else None
+                        if route.path == prefix + "/transaction-drafts":
+                            body = {"text": "Synthetic paid back 15 naira"}
                         result = self.client.request(
-                            method, url, headers=self.headers(token), json=payload if method == "POST" else None,
+                            method, url, headers=self.headers(token), json=body,
                             params={"kind": "sale", "reference": "REF", "report_date": "2026-11-28", "action": "cancel"},
                         )
                         self.assertEqual(result.status_code, 403, result.text)

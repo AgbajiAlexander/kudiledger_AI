@@ -10,6 +10,7 @@ For any later branch-scoped equivalent, all rows require the organization and br
 
 | Method and path | Existing service | Proposed capability | Proposed roles | Effect | Scope boundary |
 | --- | --- | --- | --- | --- | --- |
+| `POST /transaction-drafts` | `draft_business_transaction` | Pending separate policy | O | read-only draft | R |
 | `POST /customers` | `add_customer` | `customer.create` | O M C | write | W |
 | `GET /customers` | `list_business_customers` | `customer.read` | O M C A | read | R |
 | `GET /customers/{customer_id}/balance` | `get_balance` | `customer.read` | O M C A | read | R |
