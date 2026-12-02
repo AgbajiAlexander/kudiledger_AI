@@ -114,7 +114,8 @@ def _run(f):
     record("older_epoch_backup", STALE, lambda: propose(older, f.head), candidate=previous)
     final = retained.retain(f.archive.records(), f.head, sha(receipt),
                             restoration=restorations, audit_head=sha(restored))
-    financial = _file_digest(f.ledger) == before
+    after = _file_digest(f.ledger)
+    financial = after == before
     report = {
         "version": 1, "exercise": str(uuid4()), "commit": commit, "worktree_dirty": dirty,
         "protocols": {"archive": 1, "root_approval": "two-of-three-v1", "incident": 2, "retention": 1},
@@ -125,6 +126,7 @@ def _run(f):
                        "local_os": "NOT_VERIFIED", "cross_host": "NOT_VERIFIED"},
         "domain": f.anchor["domain"], "initial_commitments": initial["body"]["commitments"],
         "scenarios": scenarios, "financial_bytes_unchanged": financial,
+        "financial_digest": {"before": before, "after": after},
         "references": {"initial_retention": sha(initial), "restoration": sha(restored),
                        "final_retention": sha(final), "final_archive": f.head},
         "unavailable": ["independently_administered_hosts", "native_windows_uid_enforcement"],

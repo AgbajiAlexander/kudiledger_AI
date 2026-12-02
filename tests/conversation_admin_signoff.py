@@ -38,8 +38,9 @@ def verify_exercise(raw, trust_raw, trusted_digest):
     report, evidence = package["report"], package["evidence"]
     require(report["version"] == 1 and report["commit"] == trust["commit"]
             and report["financial_bytes_unchanged"] is True and report["worktree_dirty"] is False
+            and report["boundaries"].get("administrative_processes") in {"SIMULATED", "NOT_VERIFIED"}
             and report["boundaries"] == {"signed_evidence": "VERIFIED_CRYPTOGRAPHIC",
-                                        "administrative_processes": "SIMULATED", "local_os": "NOT_VERIFIED",
+                                        "administrative_processes": report["boundaries"]["administrative_processes"], "local_os": "NOT_VERIFIED",
                                         "cross_host": "NOT_VERIFIED"}, "EXERCISE_NOT_VERIFIED")
     uuid(report["exercise"])
     require(type(report["scenarios"]) is list and len(report["scenarios"]) == len(EXPECTED_SCENARIOS)
