@@ -154,6 +154,6 @@ class TestFinancialAuthorization(unittest.TestCase):
         doc = (Path(__file__).resolve().parents[1] / "docs/KLD-007D-financial-authorization.md").read_text(encoding="utf-8")
         documented = set(re.findall(r"^\| `(GET|POST|DELETE|PATCH|PUT) ([^\x60]+)` \|", doc, re.MULTILINE))
         self.assertEqual(documented, routes)
-        self.assertEqual(len(routes), 26)
+        self.assertEqual(len(routes), 27)
         self.assertFalse(any("/branches/{branch_id}/" in route.path and "/staff/" not in route.path
                              for route in app.routes))

@@ -44,6 +44,11 @@
       }
       return response({ customers: directory });
     }
+    if (path.endsWith("/transaction-drafts")) {
+      return response({ kind: "sale", currency: "NGN", confirmation_required: true,
+        customer_name: "<Musa>", customer_id: "musa", total_kobo: 25001,
+        paid_kobo: 10000, balance_kobo: 15001, issues: {} });
+    }
     if (path.includes("/recovery")) {
       const [, business, id, action] =
         path.match(/businesses\/([^/]+)\/recovery(?:\/([^/?]+))?(?:\/([^?]+))?/);
@@ -165,6 +170,27 @@
   customerSearch.dispatchEvent(new Event("input"));
   submit(sale);
   assert(document.activeElement === picker && !posts().length, "native required validation focuses picker");
+
+  go("overview");
+  const draft = $("transaction-draft");
+  assert(field(draft, "text").labels.length === 1, "draft input accessible name");
+  enter(draft, { text: "Musa bought goods for 250.01 and paid 100" });
+  let focusedDraftHeading = false;
+  $("sales-title").addEventListener("focus", () => { focusedDraftHeading = true; }, { once: true });
+  submit(draft);
+  await tick();
+  assert(focusedDraftHeading && !posts().length &&
+    !calls.some(call => call.method === "POST" && call.path.includes("/recovery")),
+      "draft opens editable sale without initiating recovery or financial write");
+  assert(field(sale, "customer_id").value === "musa" && field(sale, "total").value === "250.01" &&
+    field(sale, "paid").value === "100.00" && messageText().includes("150.01"), "exact draft prefill");
+  assert(document.documentElement.scrollWidth <= window.innerWidth, "draft review fits mobile");
+  field(sale, "total").value = "250.02";
+  let reviewPrompt = "";
+  window.confirm = prompt => { reviewPrompt = prompt; return false; };
+  submit(sale);
+  assert(reviewPrompt.includes("250.02") && !posts().length, "edited draft requires explicit confirmation");
+  window.confirm = () => true;
 
   const saleValues = { customer_id: "musa", reference: "SALE-1", total: "250.01", paid: "100" };
   const repaymentValues = { customer_id: "musa", reference: "DEBT-1", amount: "50" };

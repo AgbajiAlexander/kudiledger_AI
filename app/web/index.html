@@ -246,6 +246,13 @@ th:last-child, td:last-child { text-align: right; }
       <button type="button" data-open="repayments">Record repayment</button>
       <button type="button" data-open="expenses">Add expense</button>
     </div>
+    <form id="transaction-draft" class="panel work-form">
+      <label>Describe a transaction
+        <input name="text" maxlength="500" required autocomplete="off" aria-describedby="draft-example">
+      </label>
+      <p id="draft-example" class="hint">Example: Musa bought goods for 5000 and paid 2000.</p>
+      <div class="actions"><button type="submit">Review draft</button></div>
+    </form>
     <section class="panel activity" aria-labelledby="daily-title">
       <h2 id="daily-title">Business activity</h2>
       <div class="report-tools">
@@ -1122,6 +1129,82 @@ function connectForm(id, endpoint, makePayload, confirmation) {
   });
 }
 
+function koboInput(value) {
+  if (!Number.isSafeInteger(value)) return "";
+  const kobo = BigInt(value);
+  return String(kobo / 100n) + "." + String(kobo % 100n).padStart(2, "0");
+}
+
+const draftForm = $("transaction-draft");
+const draftButton = draftForm.querySelector("button");
+
+draftForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const token = accessToken;
+  const business = businessId;
+  if (!token || !business || draftButton.disabled || !draftForm.reportValidity()) return;
+
+  const input = draftForm.elements.namedItem("text");
+  const text = input.value;
+  draftButton.disabled = true;
+  message("Preparing draft...");
+  try {
+    const result = await api("/api/v1/businesses/" + encodeURIComponent(business) + "/transaction-drafts", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ text })
+    });
+    if (token !== accessToken || business !== businessId || input.value !== text || draftForm.closest("[data-screen]").hidden) return;
+    const issues = Object.values(result.issues).join(" ");
+    if (!result.kind) {
+      message(issues, "error");
+      return;
+    }
+    const forms = {
+      sale: ["sale-form", "sales", ["total", "paid"]],
+      repayment: ["repayment-form", "repayments", ["amount"]],
+      expense: ["expense-form", "expenses", ["amount"]]
+    };
+    const [formId, screen, amountFields] = forms[result.kind];
+    const form = $(formId);
+    if (pendingFor(result.kind)) {
+      openScreen("recovery");
+      message("Check the earlier record before starting another one.");
+      return;
+    }
+    const fields = form.elements;
+    // Start a fresh form so prior values cannot fill gaps in this draft.
+    fields.namedItem("reference").value = "";
+    for (const field of amountFields) {
+      const kobo = result[field + "_kobo"];
+      fields.namedItem(field).value = koboInput(kobo);
+    }
+    if (result.kind === "expense") {
+      fields.namedItem("category").value = result.category;
+      fields.namedItem("description").value = "";
+    } else {
+      const search = form.querySelector(".customer-filter");
+      const select = fields.namedItem("customer_id");
+      select.value = "";
+      search.value = result.customer_name || "";
+      filterCustomerSelect(search);
+      select.value = result.customer_id || "";
+      if (!select.value && !result.issues.customer) {
+        result.issues.customer = "Search and select the customer.";
+      }
+    }
+    draftForm.reset();
+    openScreen(screen);
+    const balance = result.balance_kobo === undefined ? "" :
+      " Balance on this sale: " + money(koboInput(result.balance_kobo)) + ".";
+    message("Review and edit this draft before saving." + balance + " " + Object.values(result.issues).join(" "));
+  } catch (error) {
+    if (token === accessToken || (!accessToken && error.status === 401)) message(error.message, "error");
+  } finally {
+    draftButton.disabled = false;
+  }
+});
+
 function referenceFor(form) {
   return form.elements.namedItem("reference").value.trim() ||
     transactionReference();
@@ -1138,6 +1221,7 @@ function clearSession() {
   renderRecovery();
   hideReceipt();
   $("receipt-search").reset();
+  draftForm.reset();
   $("receipt-paper").value = "a4";
   $("dashboard").hidden = true;
   $("logout").hidden = true;

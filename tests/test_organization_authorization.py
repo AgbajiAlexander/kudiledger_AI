@@ -166,6 +166,7 @@ class TestOrganizationAuthorization(unittest.TestCase):
                 "total": "10.01", "paid": "0", "confirmed": True}
         mutations = [
             ("POST", "/customers", {"name": "Synthetic"}),
+            ("POST", "/transaction-drafts", {"text": "Synthetic paid back 15 naira"}),
             ("POST", "/sales", sale),
             ("POST", "/repayments", {**sale, "amount": "0.01"}),
             ("POST", "/expenses", {"reference": "EXP-1", "category": "Transport",

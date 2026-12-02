@@ -35,6 +35,16 @@ Open `http://127.0.0.1:8000/app` and sign in with the synthetic account created 
 4. Submit the identical sale again with the same reference. The dashboard should verify the original entry and leave the totals unchanged. For the simulated lost-response flow, run the browser test below. It drops a response after capturing the write, returns unresolved and conflicting results, and finally returns the matching record.
 5. Log out. To review the mobile layout manually, set the device width to 360 px in browser developer tools and repeat the workflow.
 
+## Draft a transaction from a description
+
+On the business overview, enter one typed transaction and select **Review draft**. For example, try `Musa bought provisions worth 5000 naira and paid 2000`, `Musa paid back 1500.01 naira`, or `I spent 3000 naira on transport`. Add Musa to the synthetic business first.
+
+The draft opens the existing editable form. Check the customer, amounts and reference, add a description for expenses, then use the existing save confirmation. A partial sale shows the amount outstanding for that sale. If a sale's payment is unclear, the paid field starts blank. If several customer records have the same name, choose one yourself. Use the manual forms whenever a phrase is unsupported.
+
+The authenticated business-scoped endpoint `POST /api/v1/businesses/{business_id}/transaction-drafts` accepts `{"text":"..."}` (up to 500 characters and a 4 KiB request). It returns review fields in integer kobo and any unresolved fields. It never starts a financial write or recovery attempt. Saves use the same confirmation, reference and interrupted-save recovery as manual entry.
+
+This slice uses a deterministic offline grammar for supported typed Nigerian-English phrases and numeric naira amounts. Use a manual form for typed references, number words, unsupported categories, currencies or phrasing. Voice, WhatsApp and external model providers are outside this slice.
+
 ## Mobile trader dashboard
 
 The six sections are **Overview**, **Customers**, **Sales**, **Repayments**, **Expenses**, and **Receipts**. Overview opens after sign-in and gives direct access to recording a sale, repayment, or expense. The same forms and ledger rules apply on phones, tablets, and desktops.
