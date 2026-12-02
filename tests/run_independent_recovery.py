@@ -137,6 +137,13 @@ def main():
         signoff.add_argument("--" + field, required=True)
     signoff.add_argument("--signoffs")
     signoff.add_argument("--signoff-head")
+    builder = commands.add_parser("build-manifest", help="Assemble a public exercise inventory")
+    for field in ("report", "trust", "observations", "signoff-head", "output"):
+        builder.add_argument("--" + field, required=True)
+    manifest = commands.add_parser("review-manifest", help="Verify an externally pinned exercise inventory")
+    for field in ("manifest", "manifest-sha256", "report", "trust", "trust-sha256", "signoff-head"):
+        manifest.add_argument("--" + field, required=True)
+    manifest.add_argument("--signoffs")
     for name in ("retain", "request-root", "approve-root", "verify-quorum", "record-restoration", "check-restoration"):
         command = commands.add_parser(name)
         for item in ("archive", "anchor", "anchor-sha256"):
@@ -177,13 +184,31 @@ def main():
             publish(target, raw)
             result = {"status": "EXERCISE_COMPLETE", "report": digest(raw),
                       "cross_host": "NOT_VERIFIED", "domain": result["report"]["domain"]}
-        elif args.command == "review-signoff":
+        elif args.command == "build-manifest":
+            from tests.conversation_exercise_manifest import build
+
+            target = path(args.output)
+            require(not target.exists(), "CONFLICTING_OUTPUT")
+            inventory = build(read(args.report), read(args.trust), parse(read(args.observations)), args.signoff_head)
+            raw = canonical(inventory)
+            require(len(raw) <= MAX_DOCUMENT, "MANIFEST_INVALID")
+            publish(target, raw)
+            result = {"status": "INVENTORY_WRITTEN", "manifest": digest(raw),
+                      "observation_head": sha({key: value for key, value in inventory.items()
+                                               if key != "signoff_head"})}
+        elif args.command in {"review-signoff", "review-manifest"}:
             from tests.conversation_admin_signoff import review
 
             entries = parse(read(args.signoffs)) if args.signoffs else {"version": 1, "records": []}
             require(set(entries) == {"version", "records"} and entries["version"] == 1, "SIGNOFF_CONFLICT")
-            result = review(read(args.report), read(args.trust), args.trust_sha256,
-                            records=entries["records"], signoff_head=args.signoff_head)
+            if args.command == "review-manifest":
+                from tests.conversation_exercise_manifest import accept
+
+                result = accept(read(args.manifest), args.manifest_sha256, read(args.report), read(args.trust),
+                                args.trust_sha256, entries["records"], args.signoff_head)
+            else:
+                result = review(read(args.report), read(args.trust), args.trust_sha256,
+                                records=entries["records"], signoff_head=args.signoff_head)
         elif args.command in {"record-restoration", "check-restoration"}:
             result = restoration(args)
         else:
