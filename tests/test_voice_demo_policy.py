@@ -22,7 +22,8 @@ class TestVoiceDemoPolicy(unittest.TestCase):
                 ("1", True, "127.0.0.1", "https://localhost", False),
             ):
                 with self.subTest(flag=flag, secure=secure, client=client, url=url):
-                    with patch.dict(os.environ, {"KUDILEDGER_VOICE_DEMO": flag}):
+                    with patch.dict(os.environ, {"KUDILEDGER_VOICE_DEMO": flag,
+                                                 "KUDILEDGER_ORIGIN_MODE": "direct" if secure else "local"}):
                         app = create_app(Path(folder) / "voice.sqlite", require_https=secure)
                     with TestClient(app, base_url=url, client=(client, 12345)) as browser:
                         result = browser.get("/app")
