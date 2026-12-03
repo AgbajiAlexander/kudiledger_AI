@@ -60,7 +60,7 @@ def sandbox_command(python_version, binary=None, model=None, pins=None, language
     parent_network = os.readlink("/proc/self/ns/net")
     limits = [f"--{name}={value}:{value}" for name, value in LIMITS.items()]
     command = [
-        prlimit, *limits, "--", bubblewrap, "--unshare-all", "--disable-userns", "--die-with-parent",
+        prlimit, *limits, "--", bubblewrap, "--unshare-all", "--unshare-user", "--disable-userns", "--die-with-parent",
         "--cap-drop", "ALL", "--clearenv", "--setenv", "HOME", "/tmp", "--setenv", "LANG", "C.UTF-8",
         "--proc", "/proc", "--dev", "/dev", "--size", str(8 * 1024**2), "--tmpfs", "/tmp", "--chdir", "/tmp",
         "--ro-bind", "/usr/lib", "/usr/lib", "--ro-bind", python, python,
