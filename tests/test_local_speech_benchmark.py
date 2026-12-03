@@ -17,6 +17,31 @@ from tests import run_local_speech_benchmark as bench
 from tests import test_offline_audio_benchmark as fixtures
 
 
+class TestSandboxCommand(unittest.TestCase):
+    def test_probe_and_inference_preserve_sandbox_controls(self):
+        expected = [
+            "/usr/bin/prlimit", "--as=4294967296:4294967296", "--cpu=30:30",
+            "--fsize=1048576:1048576", "--core=0:0", "--", "/usr/bin/bwrap",
+            "--unshare-all", "--unshare-user", "--disable-userns", "--die-with-parent",
+            "--cap-drop", "ALL", "--clearenv", "--setenv", "HOME", "/tmp",
+            "--setenv", "LANG", "C.UTF-8", "--proc", "/proc", "--dev", "/dev",
+            "--size", "8388608", "--tmpfs", "/tmp", "--chdir", "/tmp",
+            "--ro-bind", "/usr/lib", "/usr/lib", "--ro-bind", "/usr/bin/python3", "/usr/bin/python3",
+            "--ro-bind", str(bench.Path(bench.__file__).with_name("local_speech_worker.py")), "/worker.py",
+            "--ro-bind", "/lib", "/lib", "--ro-bind", "/lib64", "/lib64",
+        ]
+        worker_args = ["--", "/usr/bin/python3", "-I", "-S", "-B", "/worker.py"]
+        with patch.object(os, "readlink", return_value="net:[123]"), \
+                patch.object(bench.Path, "exists", return_value=True):
+            probe = bench.sandbox_command("3.12.3")
+            inference = bench.sandbox_command("3.12.3", "/local/cli", "/local/model", ("cli-pin", "model-pin"), "en")
+        self.assertEqual(probe, [*expected, *worker_args, "probe", "net:[123]", "3.12.3"])
+        self.assertEqual(inference, [
+            *expected, "--ro-bind", "/local/cli", "/recognizer", "--ro-bind", "/local/model", "/weights.bin",
+            *worker_args, "infer", "net:[123]", "3.12.3", "cli-pin", "model-pin", "en",
+        ])
+
+
 class TestLocalSpeechBenchmark(unittest.TestCase):
     def setUp(self):
         self.fixture = fixtures.TestOfflineAudioBenchmark()
