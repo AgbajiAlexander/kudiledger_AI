@@ -985,4 +985,10 @@ def create_app(database_path=None, *, require_https=None, account_mail=None):
     return app
 
 
-app = create_app()
+def __getattr__(name):
+    if name != "app":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    # Resolve the legacy ASGI target without initializing it on factory imports.
+    app = create_app()
+    globals()["app"] = app
+    return app

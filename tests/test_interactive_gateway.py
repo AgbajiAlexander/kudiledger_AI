@@ -65,10 +65,13 @@ class TestOriginMode(unittest.TestCase):
             scrubbed = {key: value for key, value in os.environ.items() if not key.startswith("KUDILEDGER_")}
             for settings, message in (
                 ({}, "requires explicit gateway mode"),
+                ({"KUDILEDGER_ORIGIN_MODE": "local", "KUDILEDGER_REQUIRE_HTTPS": "1"}, "requires explicit gateway mode"),
                 ({"KUDILEDGER_ORIGIN_MODE": "direct", "KUDILEDGER_REQUIRE_HTTPS": "1"}, "requires explicit gateway mode"),
                 ({"KUDILEDGER_ORIGIN_MODE": "gateway", "KUDILEDGER_REQUIRE_HTTPS": "0"}, "requires explicit gateway mode"),
                 ({"KUDILEDGER_ORIGIN_MODE": "gateway", "KUDILEDGER_REQUIRE_HTTPS": "1"},
                  "requires HTTPS enforcement and a valid origin credential"),
+                ({"KUDILEDGER_ORIGIN_MODE": "gateway", "KUDILEDGER_REQUIRE_HTTPS": "1",
+                  "KUDILEDGER_ORIGIN_SECRET": "short+invalid"}, "requires HTTPS enforcement and a valid origin credential"),
             ):
                 with self.subTest(settings=settings):
                     result = subprocess.run([sys.executable, "-B", "-c", "import app.api.hosted"],
@@ -81,12 +84,71 @@ class TestOriginMode(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, "-B", "-c",
                  "from fastapi.testclient import TestClient; from app.api.hosted import app; "
+                 "from app.api import main; assert 'app' not in vars(main); "
                  "assert TestClient(app, base_url='https://origin.test').get('/app').status_code == 403"],
                 env={**scrubbed, "KUDILEDGER_DB": str(database), "KUDILEDGER_ORIGIN_MODE": "gateway",
                      "KUDILEDGER_REQUIRE_HTTPS": "1", "KUDILEDGER_ORIGIN_SECRET": secrets.token_urlsafe(32)},
                 cwd=ROOT, capture_output=True, text=True, timeout=10,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_hosted_entry_after_local_app_initialization(self):
+        script = """
+import os
+import sys
+from pathlib import Path
+from fastapi.testclient import TestClient
+from app.api import main
+
+local_app = main.app
+with TestClient(local_app) as client:
+    assert client.get('/app').status_code == 200
+
+database = Path(sys.argv[1])
+os.environ.update(KUDILEDGER_DB=str(database), KUDILEDGER_ORIGIN_MODE='gateway',
+                  KUDILEDGER_REQUIRE_HTTPS='1')
+secret = os.environ.pop('TEST_HOSTED_SECRET', None)
+if secret is None:
+    try:
+        import app.api.hosted
+    except ValueError as error:
+        assert 'valid origin credential' in str(error), error
+    else:
+        raise AssertionError('Hosted startup accepted a missing origin credential')
+    assert not database.exists()
+else:
+    os.environ['KUDILEDGER_ORIGIN_SECRET'] = secret
+    from app.api.hosted import app
+    from app.services.telemetry import StagingLedger
+    assert app is not local_app
+    ledger = StagingLedger(database)
+    ledger.register_owner('Synthetic Store', 'owner@example.test', 'synthetic-password-1')
+    other = ledger.register_owner('Other Store', 'other@example.test', 'synthetic-password-2')['business_id']
+    headers = {'x-kudiledger-origin': secret}
+    with TestClient(app, base_url='https://origin.test') as client:
+        assert client.get('/openapi.json').status_code == 403
+        assert client.get('/openapi.json', headers={'x-kudiledger-origin': 'wrong'}).status_code == 403
+        assert client.get('/api/v1/auth/businesses', headers=headers).status_code == 401
+        login = client.post('/api/v1/auth/login', headers=headers,
+                            json={'email': 'owner@example.test', 'password': 'synthetic-password-1'})
+        assert login.status_code == 200, login.text
+        bearer = {**headers, 'authorization': 'Bearer ' + login.json()['access_token']}
+        assert client.get('/api/v1/auth/businesses', headers=bearer).status_code == 200
+        assert client.get(f'/api/v1/businesses/{other}/customers', headers=bearer).status_code == 403
+"""
+        scrubbed = {key: value for key, value in os.environ.items()
+                    if not key.startswith("KUDILEDGER_") and key != "TEST_HOSTED_SECRET"}
+        for secret in (None, secrets.token_urlsafe(32)):
+            with self.subTest(configured=secret is not None), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                env = {**scrubbed, "KUDILEDGER_DB": str(root / "local.sqlite")}
+                if secret is not None:
+                    env["TEST_HOSTED_SECRET"] = secret
+                result = subprocess.run(
+                    [sys.executable, "-B", "-c", script, str(root / "hosted.sqlite")],
+                    env=env, cwd=ROOT, capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_rejects_wrong_missing_duplicate_and_non_ascii_credentials(self):
         with tempfile.TemporaryDirectory() as folder:
