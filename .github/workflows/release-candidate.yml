@@ -61,6 +61,7 @@ jobs:
           for script in tests/test_dashboard_recovery.js tests/test_browser_persistent_recovery.js tests/test_tls_staging.js; do
             node --check "$script"
           done
+          node --test tests/test_interactive_gateway.mjs
           mkdir -p "$RUNNER_TEMP/rc-evidence"
           bash scripts/run_ci_browser_suite.sh 2>&1 | tee "$RUNNER_TEMP/rc-evidence/unittest.log"
           if grep -E 'skipped |^OK \(skipped=' "$RUNNER_TEMP/rc-evidence/unittest.log"; then

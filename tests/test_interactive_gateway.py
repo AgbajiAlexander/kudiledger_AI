@@ -1,0 +1,258 @@
+import datetime as dt
+import json
+import os
+import secrets
+import shutil
+import socket
+import ssl
+import subprocess
+import tempfile
+import threading
+import unittest
+from contextlib import ExitStack
+from decimal import Decimal
+from pathlib import Path
+from urllib.parse import urlsplit
+from unittest.mock import patch
+from uuid import uuid4
+
+import httpx
+import uvicorn
+from fastapi.testclient import TestClient
+
+from app.api.main import create_app
+from app.services.account_mail import AccountMail
+from app.services.reports import LAGOS
+from app.services.telemetry import StagingLedger
+from tests.test_dashboard_recovery import find_chromium
+from tests.test_tls_staging import find_openssl, shutdown, wait_for
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class TestOriginMode(unittest.TestCase):
+    def test_requires_valid_secret_and_enforced_https_before_database_creation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "must-not-exist.sqlite"
+            for secret, https in (("", True), ("a" * 32, False)):
+                with self.subTest(https=https), patch.dict(os.environ, {
+                    "KUDILEDGER_ORIGIN_MODE": "gateway", "KUDILEDGER_ORIGIN_SECRET": secret,
+                }):
+                    with self.assertRaisesRegex(ValueError, "Gateway mode requires HTTPS"):
+                        create_app(database, require_https=https)
+                    self.assertFalse(database.exists())
+
+    def test_rejects_wrong_missing_duplicate_and_non_ascii_credentials(self):
+        with tempfile.TemporaryDirectory() as folder:
+            secret = secrets.token_urlsafe(32)
+            with patch.dict(os.environ, {"KUDILEDGER_ORIGIN_MODE": "gateway", "KUDILEDGER_ORIGIN_SECRET": secret}):
+                server = create_app(Path(folder) / "origin.sqlite", require_https=True)
+            with TestClient(server, base_url="https://origin.test") as client:
+                for headers in (
+                    [], [("x-kudiledger-origin", "wrong")],
+                    [("x-kudiledger-origin", secret), ("x-kudiledger-origin", secret)],
+                    [(b"x-kudiledger-origin", b"\xff")],
+                ):
+                    result = client.get("/api/v1/auth/businesses", headers=headers)
+                    self.assertEqual(result.status_code, 403)
+                    self.assertEqual(result.headers["cache-control"], "no-store")
+                    self.assertNotIn(secret, result.text)
+                self.assertEqual(client.get("/api/v1/auth/businesses",
+                                            headers={"x-kudiledger-origin": secret}).status_code, 401)
+
+
+class TestGatewayBookkeeping(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node") and find_openssl(), "Node and OpenSSL required for loopback gateway TLS")
+    def test_packaged_dashboard_and_exact_ledger_after_lost_response(self):
+        with tempfile.TemporaryDirectory() as folder, ExitStack() as cleanup:
+            root = Path(folder)
+            package = root / "project"
+            subprocess.run(["node", str(ROOT / "deploy/vercel-interactive/package.mjs"), str(package)],
+                           check=True, timeout=10)
+            key, cert = root / "key.pem", root / "cert.pem"
+            subprocess.run(
+                [find_openssl(), "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                 "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+                 "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True, timeout=15,
+            )
+            ledger = StagingLedger(root / "ledger.sqlite")
+            email, password = "musa-owner@example.test", secrets.token_urlsafe(24)
+            business = ledger.register_owner("KudiLedger Demo Provision Store", email, password)["business_id"]
+            other = ledger.register_owner("Other Synthetic Business", "other@example.test", password)["business_id"]
+            secret = secrets.token_urlsafe(32)
+            outbox = root / "mail"
+            outbox.mkdir()
+            mail = AccountMail(mode="capture", origin="https://dashboard.example.test", directory=outbox)
+            with patch.dict(os.environ, {"KUDILEDGER_ORIGIN_MODE": "gateway", "KUDILEDGER_ORIGIN_SECRET": secret}):
+                app = create_app(ledger.database_path, require_https=True, account_mail=mail)
+
+            submissions = []
+            dropped = []
+
+            async def interrupt_first_submit(scope, receive, send):
+                if scope["type"] != "http" or not scope["path"].endswith("/submit"):
+                    return await app(scope, receive, send)
+
+                submissions.append(scope["path"])
+                if len(submissions) != 1:
+                    return await app(scope, receive, send)
+
+                async def lose_body(message):
+                    if message["type"] == "http.response.start":
+                        self.assertEqual(message["status"], 200)
+                    elif message["type"] == "http.response.body":
+                        dropped.append(True)
+                        # Uvicorn closes this connection after the transaction committed.
+                        raise ConnectionResetError("Synthetic lost response")
+                    await send(message)
+
+                await app(scope, receive, lose_body)
+
+            listener = cleanup.enter_context(socket.socket())
+            listener.bind(("127.0.0.1", 0))
+            upstream = f"https://127.0.0.1:{listener.getsockname()[1]}"
+            server = uvicorn.Server(uvicorn.Config(interrupt_first_submit, ssl_keyfile=str(key),
+                                        ssl_certfile=str(cert), log_level="critical", proxy_headers=False))
+            worker = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+            worker.start()
+            cleanup.callback(worker.join, 10)
+            cleanup.callback(setattr, server, "should_exit", True)
+            wait_for(lambda: server.started)
+
+            server_log = cleanup.enter_context((root / "gateway.log").open("wb"))
+            process = subprocess.Popen(
+                ["node", str(ROOT / "tests/interactive_gateway_fixture.mjs"), str(package)],
+                env={**os.environ, "KUDILEDGER_UPSTREAM_ORIGIN": upstream,
+                     "KUDILEDGER_ORIGIN_SECRET": secret, "NODE_EXTRA_CA_CERTS": str(cert)},
+                stdout=server_log, stderr=subprocess.DEVNULL,
+            )
+            cleanup.callback(shutdown, process)
+            port = wait_for(lambda: (root / "gateway.log").read_text().strip())
+            client = cleanup.enter_context(httpx.Client(base_url=f"http://127.0.0.1:{port}",
+                                                       trust_env=False, timeout=15))
+            local_app = create_app(ledger.database_path, require_https=False, account_mail=AccountMail())
+            with TestClient(local_app) as local:
+                original = local.get("/app")
+            separated = client.get("/app")
+            self.assertEqual(separated.status_code, 200)
+            self.assertEqual(original.content, separated.content)
+            self.assertEqual(original.headers["content-security-policy"], separated.headers["content-security-policy"])
+            self.assertEqual(separated.headers["cache-control"], "no-store")
+            self.assertIn("microphone=()", separated.headers["permissions-policy"])
+            self.assertNotIn(secret, separated.text)
+
+            context = ssl.create_default_context(cafile=str(cert))
+            with httpx.Client(base_url=upstream, verify=context, trust_env=False) as direct:
+                self.assertEqual(direct.get("/app").status_code, 403)
+                self.assertEqual(direct.get("/api/v1/auth/businesses").status_code, 403)
+
+            def api(method, path, expected=200, **kwargs):
+                response = client.request(method, "/api/v1" + path, **kwargs)
+                self.assertEqual(response.status_code, expected, method + " " + path)
+                self.assertEqual(response.headers["cache-control"], "no-store")
+                self.assertNotIn("x-kudiledger-origin", response.headers)
+                self.assertNotIn(secret, response.text)
+                return response.json()
+
+            api("GET", "/auth/businesses", 401)
+            auth = api("POST", "/auth/login", json={"email": email, "password": password})
+            client.headers["Authorization"] = "Bearer " + auth["access_token"]
+            self.assertEqual(api("GET", "/auth/businesses")[0]["name"], "KudiLedger Demo Provision Store")
+            api("GET", f"/businesses/{other}/customers", 403)
+            base = f"/businesses/{business}"
+            customer = api("POST", base + "/customers", 201, json={"name": "Musa Demo"})["id"]
+            self.assertEqual(api("GET", base + "/customers")["customers"][0]["id"], customer)
+
+            def prepare(payload):
+                return api("POST", base + "/recovery", 201, params={"attempt_id": str(uuid4())},
+                           json=payload)["id"]
+
+            def apply(payload):
+                rid = prepare(payload)
+                url = base + "/recovery/" + rid
+                result = api("POST", url + "/submit")
+                self.assertEqual(result["status"], "saved")
+                api("POST", url + "/acknowledge", json={"transaction_id": result["transaction_id"]})
+                return result
+
+            sale = {"kind": "sale", "customer_id": customer, "reference": "DEMO-SALE-1",
+                    "total": "2500.01", "paid": "1000.00", "confirmed": True}
+            api("POST", base + "/recovery", 400, params={"attempt_id": str(uuid4())},
+                json={**sale, "confirmed": False})
+            path = base + "/recovery/" + prepare(sale)
+            api("POST", path + "/submit", 502)
+            self.assertTrue(dropped)
+            self.assertEqual(submissions, ["/api/v1" + path + "/submit"])
+            verified = api("POST", path + "/check")
+            self.assertEqual(verified["status"], "committed")
+            receipt = api("GET", base + "/receipts", params={"kind": "sale", "transaction_id": verified["transaction_id"]})
+            self.assertEqual(receipt["amount"], "2500.01")
+            self.assertEqual(receipt["due_at_sale"], "1500.01")
+            api("POST", path + "/acknowledge", json={"transaction_id": verified["transaction_id"]})
+            api("POST", path + "/submit", 409)
+            duplicate = prepare(sale)
+            self.assertEqual(api("POST", base + "/recovery/" + duplicate + "/submit")["status"], "committed")
+            apply({"kind": "repayment", "customer_id": customer, "reference": "DEMO-REPAY-1",
+                   "amount": "500.00", "confirmed": True})
+            apply({"kind": "expense", "reference": "DEMO-EXP-1", "category": "Transport",
+                   "description": "Shop transport", "amount": "200.00", "confirmed": True})
+            today = dt.datetime.now(LAGOS).date().isoformat()
+            report = api("GET", base + "/reports/daily", params={"report_date": today})
+            for field, expected in {"gross_sales": "2500.01", "paid_at_sale": "1000.00",
+                    "repayments_received": "500.00", "recorded_cash_received": "1500.00",
+                    "operating_expenses": "200.00", "current_outstanding_debt": "1000.01"}.items():
+                self.assertEqual(Decimal(report[field]), Decimal(expected))
+            for kind, ref in (("repayment", "DEMO-REPAY-1"), ("expense", "DEMO-EXP-1")):
+                self.assertEqual(api("GET", base + "/receipts", params={"kind": kind, "reference": ref})["reference"], ref)
+            draft = api("POST", base + "/transaction-drafts",
+                        json={"text": "Musa Demo bought provisions worth 5000 naira and paid 2000"})
+            self.assertEqual((draft["total_kobo"], draft["paid_kobo"], draft["confirmation_required"]), (500000, 200000, True))
+            if browser := find_chromium():
+                profile = root / "browser"
+                chrome = subprocess.Popen(
+                    [browser, "--headless", "--disable-gpu", "--no-first-run", "--disable-background-networking",
+                     "--remote-debugging-port=0", f"--user-data-dir={profile}", "about:blank"],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                cleanup.callback(shutdown, chrome)
+                debug = profile / "DevToolsActivePort"
+                debug_port = wait_for(lambda: debug.read_text().splitlines()[0] if debug.stat().st_size else None)
+                checked = subprocess.run(
+                    ["node", str(ROOT / "tests/interactive_gateway_browser.mjs"),
+                     debug_port, f"http://127.0.0.1:{port}/app"],
+                    input=json.dumps({"email": email, "password": password}),
+                    capture_output=True, text=True, timeout=45,
+                )
+                self.assertEqual(checked.returncode, 0, checked.stderr)
+            elif os.environ.get("KUDILEDGER_REQUIRE_STAGING_BROWSER") == "1":
+                self.fail("Chromium is required for the packaged dashboard check")
+
+            invitation = ledger.create_invite("invite@example.test", "Invited Synthetic Shop")
+            ledger.confirm_invite_delivery(invitation)
+            api("POST", "/auth/invite/complete", json={"token": invitation, "password": password})
+            api("POST", "/auth/password-reset", 202, json={"email": email})
+            def captured_reset():
+                file = next(iter(outbox.glob("*.json")), None)
+                try:
+                    return json.loads(file.read_text()) if file else None
+                except json.JSONDecodeError:
+                    return None
+
+            captured = wait_for(captured_reset)
+            link = urlsplit(captured["link"])
+            self.assertEqual((link.netloc, link.path, link.query), ("dashboard.example.test", "/app", ""))
+            purpose, reset_token = link.fragment.split("=", 1)
+            self.assertEqual(purpose, "reset")
+            replacement = secrets.token_urlsafe(24)
+            api("POST", "/auth/password-reset/complete", json={"token": reset_token, "password": replacement})
+            api("GET", "/auth/businesses", 401)
+            new_auth = api("POST", "/auth/login", json={"email": email, "password": replacement})
+            client.headers["Authorization"] = "Bearer " + new_auth["access_token"]
+            api("POST", "/auth/logout")
+            api("GET", "/auth/businesses", 401)
+            with ledger.connect() as db:
+                self.assertEqual([tuple(r) for r in db.execute("SELECT total_kobo, paid_kobo FROM sales")],
+                                 [(250001, 100000)])
+                self.assertEqual([tuple(r) for r in db.execute("SELECT amount_kobo FROM repayments")], [(50000,)])
+                self.assertEqual([tuple(r) for r in db.execute("SELECT amount_kobo FROM expenses")], [(20000,)])

@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -138,6 +139,12 @@ RecoveryPayload = Annotated[
 ]
 
 
+def origin_admitted(request, secret):
+    supplied = request.headers.getlist("x-kudiledger-origin")
+    return (len(supplied) == 1 and supplied[0].isascii()
+            and hmac.compare_digest(supplied[0], secret))
+
+
 def create_app(database_path=None, *, require_https=None, account_mail=None):
     app = FastAPI(
         title="KudiLedger AI",
@@ -154,6 +161,13 @@ def create_app(database_path=None, *, require_https=None, account_mail=None):
         if configured not in ("0", "1"):
             raise ValueError("KUDILEDGER_REQUIRE_HTTPS must be 0 or 1")
         require_https = configured == "1"
+
+    origin_mode = os.environ.get("KUDILEDGER_ORIGIN_MODE", "local")
+    origin_secret = os.environ.get("KUDILEDGER_ORIGIN_SECRET", "")
+    if origin_mode not in ("local", "gateway"):
+        raise ValueError("Invalid KUDILEDGER_ORIGIN_MODE")
+    if origin_mode == "gateway" and (not require_https or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", origin_secret)):
+        raise ValueError("Gateway mode requires HTTPS enforcement and a valid origin credential")
 
     voice_demo = os.environ.get("KUDILEDGER_VOICE_DEMO") == "1" and not require_https
     ledger = StagingLedger(db_path)
@@ -173,6 +187,8 @@ def create_app(database_path=None, *, require_https=None, account_mail=None):
         secure = request.url.scheme == "https"
         if require_https and not secure:
             response = JSONResponse({"detail": "HTTPS is required"}, status_code=400)
+        elif origin_mode == "gateway" and not origin_admitted(request, origin_secret):
+            response = JSONResponse({"detail": "Origin access denied"}, status_code=403)
         else:
             try:
                 response = await call_next(request)
@@ -202,7 +218,7 @@ def create_app(database_path=None, *, require_https=None, account_mail=None):
         response.headers["Referrer-Policy"] = "no-referrer"
         if require_https and secure:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        if request.url.path.startswith("/api/v1/") or request.url.path == "/app":
+        if origin_mode == "gateway" or request.url.path.startswith("/api/v1/") or request.url.path == "/app":
             response.headers["Cache-Control"] = "no-store"
         return response
 
