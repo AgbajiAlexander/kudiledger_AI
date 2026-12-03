@@ -9,6 +9,7 @@ from scripts.staging_preflight import PreflightError, check_config, check_edge, 
 
 ORIGIN = "https://staging.example.test"
 SETTINGS = """KUDILEDGER_REQUIRE_HTTPS=1
+KUDILEDGER_ORIGIN_MODE=direct
 KUDILEDGER_PUBLIC_ORIGIN=https://staging.example.test
 KUDILEDGER_DB=/var/lib/kudiledger/staging.sqlite
 KUDILEDGER_BACKUP_DIR=/var/backups/kudiledger
@@ -59,6 +60,8 @@ class TestStagingPreflight(unittest.TestCase):
                 inspect.assert_any_call(Path("/etc/kudiledger/mail.secret"), 1000)
                 cases = (
                     (SETTINGS.replace("HTTPS=1", "HTTPS=0"), "HTTPS environment enforcement"),
+                    (SETTINGS.replace("KUDILEDGER_ORIGIN_MODE=direct\n", ""), "explicit direct staging origin mode"),
+                    (SETTINGS.replace("ORIGIN_MODE=direct", "ORIGIN_MODE=gateway"), "explicit direct staging origin mode"),
                     (SETTINGS + "KUDILEDGER_SMTP_USER=do-not-print\n", "environment assignment syntax"),
                     (SETTINGS.replace("/var/backups/kudiledger", "/tmp/backup"), "systemd writable path alignment"),
                     (SETTINGS.replace("2465", "99999"), "SMTP port"),

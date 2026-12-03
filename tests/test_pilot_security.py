@@ -18,7 +18,8 @@ class TestPilotSecurity(unittest.TestCase):
         self.database = Path(folder.name) / "pilot-security.db"
 
     def test_pilot_rejects_http_and_accepts_https(self):
-        app = create_app(self.database, require_https=True)
+        with patch.dict("os.environ", {"KUDILEDGER_ORIGIN_MODE": "direct"}):
+            app = create_app(self.database, require_https=True)
         with TestClient(app) as http_client:
             self.assertEqual(http_client.get("/app").status_code, 400)
             refused = http_client.get("/api/v1/auth/businesses")

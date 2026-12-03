@@ -24,7 +24,8 @@ Open `http://127.0.0.1:8000/app` and sign in with the synthetic account created 
 | Environment variable | Purpose |
 | --- | --- |
 | `KUDILEDGER_DB` | SQLite path for the API. Defaults to `kudiledger_api.db` relative to the working directory. Use a separate database for demos and testing. |
-| `KUDILEDGER_REQUIRE_HTTPS` | Defaults to `0` for local synthetic use. Set `1` to require HTTPS and send HSTS on secure requests. Review trusted proxy configuration first. |
+| `KUDILEDGER_REQUIRE_HTTPS` | Defaults to `0` for local synthetic use. Set `1` to require HTTPS and send HSTS on secure requests. HTTPS requires explicitly selecting `direct` or `gateway` origin mode. |
+| `KUDILEDGER_ORIGIN_MODE` | Defaults to `local` for HTTP development. Use `direct` for the existing Caddy-served HTTPS staging topology or `gateway` with the [hosted origin entry point](docs/KLD-012B-interactive-gateway.md). |
 | `KUDILEDGER_BROWSER` | Optional path to Chromium, Chrome, or Edge for the browser test. The test also checks PATH and standard Windows installation locations. |
 
 ## Demo workflow

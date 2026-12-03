@@ -58,6 +58,8 @@ def check_config(path, service_uid, expected_origin):
         settings[name] = value
 
     require(settings.get("KUDILEDGER_REQUIRE_HTTPS") == "1", "HTTPS environment enforcement")
+    require(settings.get("KUDILEDGER_ORIGIN_MODE") == "direct" and not settings.get("KUDILEDGER_ORIGIN_SECRET"),
+            "explicit direct staging origin mode")
     origin_url(settings.get("KUDILEDGER_PUBLIC_ORIGIN", ""))
     require(settings["KUDILEDGER_PUBLIC_ORIGIN"] == expected_origin, "configured HTTPS origin")
     mode = settings.get("KUDILEDGER_MAIL_MODE")

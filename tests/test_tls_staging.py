@@ -13,6 +13,7 @@ import time
 import unittest
 from contextlib import ExitStack, closing
 from pathlib import Path
+from unittest.mock import patch
 
 import uvicorn
 
@@ -73,8 +74,10 @@ class TestTLSStaging(unittest.TestCase):
             backend = cleanup.enter_context(socket.socket())
             backend.bind(("127.0.0.1", 0))
             backend_port = backend.getsockname()[1]
+            with patch.dict(os.environ, {"KUDILEDGER_ORIGIN_MODE": "direct"}):
+                app = create_app(database, require_https=True, account_mail=mail)
             server = uvicorn.Server(uvicorn.Config(
-                create_app(database, require_https=True, account_mail=mail), log_level="warning",
+                app, log_level="warning",
                 access_log=False, proxy_headers=True, forwarded_allow_ips="127.0.0.1",
             ))
             worker = threading.Thread(target=server.run, kwargs={"sockets": [backend]}, daemon=True)
