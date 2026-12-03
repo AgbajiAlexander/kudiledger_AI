@@ -61,10 +61,12 @@ def unique_fields(pairs):
     return data
 
 
-def read_manifest(path):
+def read_manifest(path, *, expected_sha256=None):
     with path.open("rb") as stream:
         raw = stream.read(MAX_MANIFEST_BYTES + 1)
     require(len(raw) <= MAX_MANIFEST_BYTES, "MANIFEST_TOO_LARGE")
+    if expected_sha256 is not None:
+        require(hashlib.sha256(raw).hexdigest() == expected_sha256, "MANIFEST_HASH_MISMATCH")
     try:
         document = json.loads(raw, object_pairs_hook=unique_fields)
     except BenchmarkError:
