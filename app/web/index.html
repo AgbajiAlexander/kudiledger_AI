@@ -252,6 +252,17 @@ th:last-child, td:last-child { text-align: right; }
       </label>
       <p id="draft-example" class="hint">Example: Musa bought goods for 5000 and paid 2000.</p>
       <div class="actions"><button type="submit">Review draft</button></div>
+      <fieldset id="voice-demo" hidden>
+        <legend>Voice capture demo</legend>
+        <p class="hint">Audio stays in this tab and is discarded. The sample text is synthetic and does not come from your recording.</p>
+        <div class="actions">
+          <button id="voice-start" type="button" class="secondary">Start recording</button>
+          <button id="voice-stop" type="button" class="secondary" disabled>Stop recording</button>
+          <button id="voice-discard" type="button" class="secondary" disabled>Discard</button>
+          <button id="voice-sample" type="button" class="secondary" disabled>Use sample transcript</button>
+        </div>
+        <p id="voice-status" role="status" aria-atomic="true"></p>
+      </fieldset>
     </form>
     <section class="panel activity" aria-labelledby="daily-title">
       <h2 id="daily-title">Business activity</h2>
@@ -476,6 +487,7 @@ function message(value, tone = "") {
 }
 
 function openScreen(name, focus = true) {
+  if (name !== "overview") voice.reset();
   hideReceipt();
   message("");
   for (const screen of document.querySelectorAll("[data-screen]")) {
@@ -1138,6 +1150,128 @@ function koboInput(value) {
 const draftForm = $("transaction-draft");
 const draftButton = draftForm.querySelector("button");
 
+const voice = (() => {
+  const panel = $("voice-demo");
+  const start = $("voice-start");
+  const stop = $("voice-stop");
+  const discard = $("voice-discard");
+  const sample = $("voice-sample");
+  const status = $("voice-status");
+  const input = draftForm.elements.namedItem("text");
+  const enabled = panel.hasAttribute("data-enabled");
+  const maxBytes = 512 * 1024;
+  let capture = null;
+  let sampleLoaded = false;
+
+  // Demo adapter returns fixture text only. Raw audio is never passed to it.
+  const syntheticTranscript = () => "I spent two hundred naira on transport";
+
+  function update(state, text) {
+    start.disabled = state === "requesting" || state === "recording" || state === "stopping";
+    start.textContent = state === "ready" || sampleLoaded ? "Record again" : "Start recording";
+    stop.disabled = state !== "recording";
+    discard.disabled = !capture && !sampleLoaded;
+    sample.disabled = state !== "ready";
+    status.textContent = text;
+  }
+
+  function release(current) {
+    clearTimeout(current.timer);
+    current.stream?.getTracks().forEach(track => track.stop());
+    current.stream = null;
+  }
+
+  function reset(text = "") {
+    const previous = capture;
+    capture = null;
+    if (previous) {
+      if (previous.recorder?.state === "recording") previous.recorder.stop();
+      release(previous);
+    }
+    if (sampleLoaded) input.value = "";
+    sampleLoaded = false;
+    update("idle", text);
+  }
+
+  function stopCapture(current) {
+    if (capture !== current || current.recorder?.state !== "recording") return;
+    update("stopping", "Stopping recording...");
+    current.recorder.stop();
+    release(current);
+  }
+
+  start.addEventListener("click", async () => {
+    if (!enabled || !accessToken || !businessId || start.disabled || $("logout").disabled) return;
+    reset();
+    const Recorder = window.MediaRecorder;
+    const mimeType = Recorder?.isTypeSupported && ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4"]
+      .find(type => Recorder.isTypeSupported(type));
+    if (!navigator.mediaDevices?.getUserMedia || !mimeType) {
+      update("idle", "Recording is unavailable in this browser. You can type instead.");
+      return;
+    }
+
+    const current = { bytes: 0 };
+    capture = current;
+    update("requesting", "Allow microphone access to start recording.");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      current.stream = stream;
+      if (capture !== current) {
+        release(current);
+        return;
+      }
+      const recorder = new Recorder(stream, { mimeType, audioBitsPerSecond: 48000 });
+      current.recorder = recorder;
+      recorder.addEventListener("dataavailable", event => {
+        if (capture !== current) return;
+        current.bytes += event.data.size;
+        if (current.bytes > maxBytes) reset("Recording exceeded 512 KiB and was discarded. Try again or type instead.");
+      });
+      recorder.addEventListener("error", () => {
+        if (capture === current) reset("Recording failed. Try again or type instead.");
+      });
+      recorder.addEventListener("stop", () => {
+        if (capture !== current) return;
+        release(current);
+        current.recorder = null;
+        if (!current.bytes) {
+          reset("No audio was captured. Try again or type instead.");
+          return;
+        }
+        update("ready", "Recording ended and audio was discarded. You can use the synthetic sample transcript.");
+        if (document.activeElement === document.body) sample.focus();
+      });
+      recorder.start(250);
+      current.timer = setTimeout(() => stopCapture(current), 30000);
+      update("recording", "Recording. Maximum 30 seconds.");
+      if (document.activeElement === document.body || document.activeElement === start) stop.focus();
+    } catch (error) {
+      if (capture === current) {
+        reset(error.name === "NotAllowedError" ? "Microphone permission denied. You can type instead." :
+          "Microphone unavailable. Try again or type instead.");
+      }
+    }
+  });
+
+  stop.addEventListener("click", () => {
+    if (capture) stopCapture(capture);
+  });
+  discard.addEventListener("click", () => {
+    reset("Recording and sample transcript discarded.");
+    start.focus();
+  });
+  sample.addEventListener("click", () => {
+    if (!capture || sample.disabled) return;
+    input.value = syntheticTranscript();
+    sampleLoaded = true;
+    update("ready", "Synthetic sample added. Edit it before selecting Review draft.");
+    input.focus();
+  });
+  panel.hidden = !enabled;
+  return { reset };
+})();
+
 draftForm.addEventListener("submit", async event => {
   event.preventDefault();
   const token = accessToken;
@@ -1211,6 +1345,7 @@ function referenceFor(form) {
 }
 
 function clearSession() {
+  voice.reset();
   accessToken = null;
   businessId = null;
   recoveryAccount = null;
@@ -1241,7 +1376,13 @@ function clearSession() {
   }
 }
 
-window.addEventListener("pagehide", hideReceipt);
+window.addEventListener("pagehide", () => {
+  hideReceipt();
+  voice.reset();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) voice.reset();
+});
 window.addEventListener("afterprint", () => {
   $("receipt-panel").classList.remove("print-authorized");
 });
@@ -1460,6 +1601,8 @@ $("login-form").addEventListener("submit", async event => {
 });
 
 $("logout").addEventListener("click", async () => {
+  $("logout").disabled = true;
+  voice.reset();
   const token = accessToken;
   try {
     if (token) {
@@ -1468,6 +1611,7 @@ $("logout").addEventListener("click", async () => {
   } catch (_) {
     // Clear local state even if the server is unreachable.
   } finally {
+    $("logout").disabled = false;
     if (token === accessToken || !accessToken) {
       clearSession();
       message("Signed out of this dashboard.");

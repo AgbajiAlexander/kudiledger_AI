@@ -155,6 +155,7 @@ def create_app(database_path=None, *, require_https=None, account_mail=None):
             raise ValueError("KUDILEDGER_REQUIRE_HTTPS must be 0 or 1")
         require_https = configured == "1"
 
+    voice_demo = os.environ.get("KUDILEDGER_VOICE_DEMO") == "1" and not require_https
     ledger = StagingLedger(db_path)
     login_guard = LoginGuard(ledger)
     mail = account_mail if account_mail is not None else AccountMail.from_environment()
@@ -787,11 +788,16 @@ def create_app(database_path=None, *, require_https=None, account_mail=None):
 
 
     @app.get("/app", include_in_schema=False)
-    def trader_dashboard():
+    def trader_dashboard(request: Request):
         source = (
             Path(__file__).resolve().parents[1]
             / "web" / "index.html"
         ).read_text(encoding="utf-8")
+        loopback = {"127.0.0.1", "::1", "localhost"}
+        demo = (voice_demo and request.client is not None and request.client.host in loopback
+                and request.url.hostname in loopback)
+        if demo:
+            source = source.replace('id="voice-demo" hidden', 'id="voice-demo" data-enabled hidden', 1)
         policy = ["default-src 'none'", "connect-src 'self'", "frame-ancestors 'none'",
                   "base-uri 'none'", "form-action 'self'"]
         for tag in ("script", "style"):
@@ -801,7 +807,10 @@ def create_app(database_path=None, *, require_https=None, account_mail=None):
                 for block in blocks
             ]
             policy.append(f"{tag}-src " + (" ".join(digests) or "'none'"))
-        return HTMLResponse(source, headers={"Content-Security-Policy": "; ".join(policy)})
+        return HTMLResponse(source, headers={
+            "Content-Security-Policy": "; ".join(policy),
+            "Permissions-Policy": "microphone=(self)" if demo else "microphone=()",
+        })
 
 
     @app.get("/api/v1/auth/organizations")
