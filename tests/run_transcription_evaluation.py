@@ -11,17 +11,20 @@ NOT_MEASURED = "NOT_MEASURED"
 AMOUNTS = ("total_kobo", "paid_kobo", "amount_kobo")
 
 
-def error_rate(reference, hypothesis):
-    """Levenshtein rate for word or character sequences, with an explicit empty-reference result."""
-    if not reference:
-        return NOT_MEASURED
+def edit_count(reference, hypothesis):
+    """Levenshtein edit count for word or character sequences."""
     row = list(range(len(hypothesis) + 1))
     for index, expected in enumerate(reference, 1):
         next_row = [index]
         for column, observed in enumerate(hypothesis, 1):
             next_row.append(min(next_row[-1] + 1, row[column] + 1, row[column - 1] + (expected != observed)))
         row = next_row
-    return row[-1] / len(reference)
+    return row[-1]
+
+
+def error_rate(reference, hypothesis):
+    """Return the edit rate or an explicit empty-reference result."""
+    return edit_count(reference, hypothesis) / len(reference) if reference else NOT_MEASURED
 
 
 def evaluate(cases, find_customers):
