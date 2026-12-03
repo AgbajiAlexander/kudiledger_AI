@@ -43,7 +43,7 @@ The draft opens the existing editable form. Check the customer, amounts and refe
 
 The authenticated business-scoped endpoint `POST /api/v1/businesses/{business_id}/transaction-drafts` accepts `{"text":"..."}` (up to 500 characters and a 4 KiB request). It returns review fields in integer kobo and any unresolved fields. It never starts a financial write or recovery attempt. Saves use the same confirmation, reference and interrupted-save recovery as manual entry.
 
-This slice uses a deterministic offline grammar for supported typed Nigerian-English phrases and numeric naira amounts. Use a manual form for typed references, number words, unsupported categories, currencies or phrasing. Voice, WhatsApp and external model providers are outside this slice.
+The offline grammar accepts numeric naira amounts and whole-naira words through 999,999, including "two thousand five hundred". Selected phrases include "don pay back", "paid nothing", and "brought one thousand towards his debt". Bare "brought one thousand" remains unresolved. Use a manual form for typed references, spoken kobo, mixed numerals and words, unsupported categories, currencies or phrasing. Voice, WhatsApp and external model providers are outside this slice.
 
 ## Mobile trader dashboard
 

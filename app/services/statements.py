@@ -103,8 +103,15 @@ class StatementLedger(ReversalLedger):
     def draft_business_transaction(self, token, business_id, text):
         with self._authorized_read(token, business_id) as db:
             def find_customers(name):
+                folded = name.casefold()
+                matches = []
                 rows = db.execute("SELECT id, name FROM customers WHERE business_id = ?", (business_id,))
-                return [row["id"] for row in rows if row["name"].casefold() == name.casefold()]
+                for row in rows:
+                    if row["name"].casefold() == folded:
+                        matches.append(row["id"])
+                        if len(matches) == 2:
+                            break
+                return matches
 
             return draft(text, find_customers)
 

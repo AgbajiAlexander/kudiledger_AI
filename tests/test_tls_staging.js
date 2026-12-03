@@ -87,7 +87,7 @@ async function run() {
     const customer = await evaluate('document.getElementById("sale-customer").options[1].value');
     await openScreen("overview");
     await evaluate('document.getElementById("transaction-draft").elements.text.value = ' +
-      '"Synthetic TLS Customer bought goods for 100.01 and paid 20.01";' +
+      '"Synthetic TLS Customer bought goods for 100.01 naira and paid only 20.01 upfront";' +
       'document.getElementById("transaction-draft").requestSubmit()');
     await until('document.getElementById("message").textContent.includes("Review and edit this draft")');
     assert.equal(await evaluate('document.getElementById("sale-customer").value'), customer);
@@ -109,7 +109,14 @@ async function run() {
     await cdp("Emulation.setEmulatedMedia", { media: "" });
     await evaluate('window.dispatchEvent(new Event("afterprint")); document.getElementById("receipt-close").click()');
     await openScreen("repayments");
-    await saveForm("repayment-form", { customer_id: customer, reference: "RC-PAY-1", amount: "5.01" });
+    await openScreen("overview");
+    await evaluate('document.getElementById("transaction-draft").elements.text.value = ' +
+      '"Synthetic TLS Customer brought five naira towards their debt";' +
+      'document.getElementById("transaction-draft").requestSubmit()');
+    await until('document.getElementById("message").textContent.includes("Review and edit this draft")');
+    assert.equal(await evaluate('document.getElementById("repayment-customer").value'), customer);
+    assert.equal(await evaluate('document.getElementById("repayment-form").elements.amount.value'), "5.00");
+    await saveForm("repayment-form", { reference: "RC-PAY-1", amount: "5.01" });
     await openScreen("expenses");
     await saveForm("expense-form", { reference: "RC-EXP-1", amount: "1.01",
       category: "Transport", description: "Synthetic stock delivery" });

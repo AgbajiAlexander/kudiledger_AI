@@ -1,0 +1,37 @@
+text|kind|total_kobo|paid_kobo|amount_kobo|customer|issue
+Musa bought rice worth five thousand naira and paid only two thousand upfront|sale|500000|200000||resolved|
+Musa bought provisions for five thousand and paid two thousand five hundred as deposit|sale|500000|250000||resolved|
+Musa bought goods for five thousand and paid nothing|sale|500000|0||resolved|
+Musa bought goods for two thousand. He made no payment.|sale|200000|0||resolved|
+Musa bought rice for five hundred and did not pay anything|sale|50000|0||resolved|
+Musa bought goods for five hundred and never pay|sale|50000|0||resolved|
+Musa bought goods for five hundred and don pay two hundred|sale|50000|20000||resolved|
+Musa bought goods for one thousand five hundred naira and paid everything|sale|150000|150000||resolved|
+Musa bought goods for twenty-five and paid zero|sale|2500|0||resolved|
+Musa bought goods for one thousand and twenty and paid 20.01|sale|102000|2001||resolved|
+Musa bought goods for five thousand|sale|500000|||resolved|paid
+Musa brought one thousand towards his debt|repayment|||100000|resolved|
+Musa brought one thousand naira from his outstanding balance|repayment|||100000|resolved|
+Musa don pay back one thousand five hundred naira|repayment|||150000|resolved|
+Musa don pay me two hundred and fifty for his debt|repayment|||25000|resolved|
+Musa paid back ninety-nine thousand nine hundred and ninety-nine|repayment|||9999900|resolved|
+Musa paid back 1,500.01 naira|repayment|||150001|resolved|
+Joy paid back two thousand|repayment|||200000|ambiguous|customer
+Unknown paid back one thousand|repayment|||100000|missing|customer
+I spent two thousand five hundred naira on transport|expense|||250000|none|description
+I spent one hundred and forty-five on fuel today|expense|||14500|none|description
+Musa brought one thousand|||||none|text
+Musa brought 1000 for stock|||||none|text
+Musa bought goods for 5000 and paid partly|||||none|text
+Musa bought goods for five hundred and paid six hundred|||||none|paid
+Musa bought goods for five hundred and paid nothing but paid two hundred|||||none|text
+Musa paid back one thousand thousand|||||none|amount
+Musa paid back zero thousand|||||none|amount
+Musa paid back twenty-zero|||||none|amount
+Musa paid back one-hundred|||||none|amount
+Musa paid back one thousand and five hundred|||||none|amount
+Musa paid back one million|||||none|text
+Musa paid back USD five thousand|||||none|text
+Musa paid back 1000.001|||||none|text
+Musa paid back one thousand and save now|||||none|text
+I spent zero on fuel|||||none|amount
