@@ -162,10 +162,18 @@ def create_app(database_path=None, *, require_https=None, account_mail=None):
             raise ValueError("KUDILEDGER_REQUIRE_HTTPS must be 0 or 1")
         require_https = configured == "1"
 
-    origin_mode = os.environ.get("KUDILEDGER_ORIGIN_MODE", "local")
+    origin_mode = os.environ.get("KUDILEDGER_ORIGIN_MODE")
+    if origin_mode is None and not require_https:
+        origin_mode = "local"
     origin_secret = os.environ.get("KUDILEDGER_ORIGIN_SECRET", "")
-    if origin_mode not in ("local", "gateway"):
-        raise ValueError("Invalid KUDILEDGER_ORIGIN_MODE")
+    if origin_mode not in ("local", "direct", "gateway"):
+        raise ValueError("Set KUDILEDGER_ORIGIN_MODE to local, direct or gateway")
+    if origin_mode == "local" and require_https:
+        raise ValueError("Local origin mode cannot be used with HTTPS enforcement")
+    if origin_mode == "direct" and not require_https:
+        raise ValueError("Direct origin mode requires HTTPS enforcement")
+    if origin_mode != "gateway" and origin_secret:
+        raise ValueError("An origin credential requires gateway mode")
     if origin_mode == "gateway" and (not require_https or not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", origin_secret)):
         raise ValueError("Gateway mode requires HTTPS enforcement and a valid origin credential")
 

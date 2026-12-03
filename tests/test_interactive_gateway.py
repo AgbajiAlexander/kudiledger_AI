@@ -6,6 +6,7 @@ import shutil
 import socket
 import ssl
 import subprocess
+import sys
 import tempfile
 import threading
 import unittest
@@ -32,16 +33,60 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestOriginMode(unittest.TestCase):
-    def test_requires_valid_secret_and_enforced_https_before_database_creation(self):
+    def test_rejects_ambiguous_or_conflicting_modes_before_database_creation(self):
         with tempfile.TemporaryDirectory() as folder:
             database = Path(folder) / "must-not-exist.sqlite"
-            for secret, https in (("", True), ("a" * 32, False)):
-                with self.subTest(https=https), patch.dict(os.environ, {
-                    "KUDILEDGER_ORIGIN_MODE": "gateway", "KUDILEDGER_ORIGIN_SECRET": secret,
+            cases = (
+                (None, "", True, "Set KUDILEDGER_ORIGIN_MODE"),
+                ("invalid", "", True, "Set KUDILEDGER_ORIGIN_MODE"),
+                ("local", "", True, "Local origin mode"),
+                ("local", "a" * 32, False, "An origin credential requires gateway mode"),
+                ("direct", "", False, "Direct origin mode"),
+                ("direct", "a" * 32, True, "An origin credential requires gateway mode"),
+                ("gateway", "", True, "Gateway mode requires HTTPS"),
+                ("gateway", "short+invalid", True, "Gateway mode requires HTTPS"),
+                ("gateway", "a" * 32, False, "Gateway mode requires HTTPS"),
+            )
+            for mode, secret, https, message in cases:
+                with self.subTest(mode=mode, https=https), patch.dict(os.environ, {
+                    "KUDILEDGER_ORIGIN_SECRET": secret,
                 }):
-                    with self.assertRaisesRegex(ValueError, "Gateway mode requires HTTPS"):
+                    if mode is None:
+                        os.environ.pop("KUDILEDGER_ORIGIN_MODE", None)
+                    else:
+                        os.environ["KUDILEDGER_ORIGIN_MODE"] = mode
+                    with self.assertRaisesRegex(ValueError, message):
                         create_app(database, require_https=https)
                     self.assertFalse(database.exists())
+
+    def test_hosted_entry_rejects_missing_and_conflicting_settings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            database = Path(folder) / "hosted.sqlite"
+            scrubbed = {key: value for key, value in os.environ.items() if not key.startswith("KUDILEDGER_")}
+            for settings, message in (
+                ({}, "requires explicit gateway mode"),
+                ({"KUDILEDGER_ORIGIN_MODE": "direct", "KUDILEDGER_REQUIRE_HTTPS": "1"}, "requires explicit gateway mode"),
+                ({"KUDILEDGER_ORIGIN_MODE": "gateway", "KUDILEDGER_REQUIRE_HTTPS": "0"}, "requires explicit gateway mode"),
+                ({"KUDILEDGER_ORIGIN_MODE": "gateway", "KUDILEDGER_REQUIRE_HTTPS": "1"},
+                 "requires HTTPS enforcement and a valid origin credential"),
+            ):
+                with self.subTest(settings=settings):
+                    result = subprocess.run([sys.executable, "-B", "-c", "import app.api.hosted"],
+                                            env={**scrubbed, **settings, "KUDILEDGER_DB": str(database)},
+                                            cwd=ROOT, capture_output=True, text=True, timeout=10)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
+                    self.assertFalse(database.exists())
+
+            result = subprocess.run(
+                [sys.executable, "-B", "-c",
+                 "from fastapi.testclient import TestClient; from app.api.hosted import app; "
+                 "assert TestClient(app, base_url='https://origin.test').get('/app').status_code == 403"],
+                env={**scrubbed, "KUDILEDGER_DB": str(database), "KUDILEDGER_ORIGIN_MODE": "gateway",
+                     "KUDILEDGER_REQUIRE_HTTPS": "1", "KUDILEDGER_ORIGIN_SECRET": secrets.token_urlsafe(32)},
+                cwd=ROOT, capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_rejects_wrong_missing_duplicate_and_non_ascii_credentials(self):
         with tempfile.TemporaryDirectory() as folder:

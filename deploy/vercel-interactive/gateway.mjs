@@ -9,6 +9,7 @@ const AUTHORIZATION = /^Bearer [A-Za-z0-9_-]{1,256}$/i;
 const ORIGIN_HEADER = "x-kudiledger-origin";
 const REQUEST_LIMIT = 64 * 1024;
 const RESPONSE_LIMIT = 2 * 1024 * 1024;
+const MAX_JSON_DEPTH = 64;
 
 const routes = [
   [/^\/api\/v1\/auth\/(?:login|logout|password-reset|password-reset\/complete|invite\/complete)$/, ["POST"]],
@@ -148,6 +149,62 @@ export function sendOnce(url, { method, headers, body, signal }) {
   });
 }
 
+function validatedPayload(body, secret) {
+  const payload = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
+  if (payload.includes(secret)) throw new Error("Invalid backend JSON");
+  const token = /[ \t\r\n]*(?:"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"|-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null|[{}\[\],:])/y;
+  let current;
+
+  function advance() {
+    const match = token.exec(payload);
+    if (!match) throw new Error("Invalid backend JSON");
+    current = match[0].trimStart();
+  }
+
+  function stringValue() {
+    if (!current.startsWith('"')) throw new Error("Invalid backend JSON");
+    const decoded = JSON.parse(current);
+    if (decoded.includes(secret)) throw new Error("Invalid backend JSON");
+    return decoded;
+  }
+
+  function value(depth) {
+    if (depth > MAX_JSON_DEPTH) throw new Error("Invalid backend JSON");
+    if (current !== "{" && current !== "[") {
+      if (current.startsWith('"')) stringValue();
+      else if (!/^[-0-9tfn]/.test(current)) throw new Error("Invalid backend JSON");
+      return;
+    }
+    const object = current === "{";
+    const close = object ? "}" : "]";
+    const keys = object ? new Set() : null;
+    advance();
+    if (current === close) return;
+    while (true) {
+      if (object) {
+        const key = stringValue();
+        if (keys.has(key)) throw new Error("Invalid backend JSON");
+        keys.add(key);
+        advance();
+        if (current !== ":") throw new Error("Invalid backend JSON");
+        advance();
+      }
+      value(depth + 1);
+      advance();
+      if (current === close) return;
+      if (current !== ",") throw new Error("Invalid backend JSON");
+      advance();
+    }
+  }
+
+  advance();
+  if (current !== "{" && current !== "[") throw new Error("Invalid backend JSON");
+  value(0);
+  if (!/^[ \t\r\n]*$/.test(payload.slice(token.lastIndex))) throw new Error("Invalid backend JSON");
+  // Validate lexical numbers without converting them to JavaScript Number.
+  return payload;
+}
+
 export function createGateway({ origin, secret, timeoutMs = 10000, send = sendOnce }) {
   const upstream = configuredOrigin(origin);
   return async (request, target) => {
@@ -174,15 +231,13 @@ export function createGateway({ origin, secret, timeoutMs = 10000, send = sendOn
           !JSON_TYPE.test(reply.headers["content-type"] ?? "") || reply.body.length > RESPONSE_LIMIT) {
         return jsonError(502, "Invalid backend response");
       }
-      const payload = new TextDecoder("utf-8", { fatal: true }).decode(reply.body);
-      const value = JSON.parse(payload);
-      if (!value || typeof value !== "object") return jsonError(502, "Invalid backend response");
-      if (JSON.stringify(value).includes(secret)) return jsonError(502, "Invalid backend response");
+      const payload = validatedPayload(reply.body, secret);
       const outgoing = { ...responseHeaders };
       if (/^\d{1,8}$/.test(reply.headers["retry-after"] ?? "")) {
         outgoing["retry-after"] = reply.headers["retry-after"];
       }
-      if (/^[a-f0-9]{32}$/.test(reply.headers["x-request-id"] ?? "")) {
+      if (/^[a-f0-9]{32}$/.test(reply.headers["x-request-id"] ?? "") &&
+          reply.headers["x-request-id"] !== secret) {
         outgoing["x-request-id"] = reply.headers["x-request-id"];
       }
       return new Response(payload, { status: reply.status, headers: outgoing });

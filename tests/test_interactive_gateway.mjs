@@ -153,3 +153,46 @@ test("redirects, malformed responses, connection refusal and timeouts fail witho
     assert(!(await result.text()).includes(secret));
   }
 });
+
+test("rejects duplicate keys and hidden or escaped origin credentials", async () => {
+  const escapedSecret = "\\u0073" + secret.slice(1);
+  for (const payload of [
+    '{"diagnostic":"' + secret + '","diagnostic":"redacted"}',
+    '{"outer":[{"diagnostic":"' + escapedSecret + '","diagnosti\\u0063":"redacted"}]}',
+    '{"outer":[{"a":1,"\\u0061":2}]}',
+    '{"message":"' + escapedSecret + '"}',
+    '{"' + escapedSecret + '":null}',
+  ]) {
+    const result = await dispatch(fixture(async () => ({ ...fixtureReply(), body: Buffer.from(payload) })),
+      "GET", base + "/customers");
+    assert.equal(result.status, 502);
+    assert(!(await result.text()).includes(secret));
+  }
+});
+
+test("validates exact UTF-8 JSON while preserving number lexemes and status", async () => {
+  const original = ' { "amount": 2500.0100, "integer": 9007199254740993, "formatted": "0.10",' +
+    ' "values": [null, true, false, -0.00e+1, {"a":1}, {"a":2}], "empty": {} } ';
+  const endpoint = base + "/customers";
+  const valid = await dispatch(fixture(async () => ({ ...fixtureReply(), status: 201, body: Buffer.from(original) })),
+    "GET", endpoint);
+  assert.equal(valid.status, 201);
+  assert.equal(await valid.text(), original);
+  for (const body of [
+    Buffer.from([0x7b, 0x22, 0xff, 0x22, 0x3a, 0x30, 0x7d]),
+    ...['{"a":01}', '{"a":1,}', '{"a":{"b":}}', '[true,]', '{"a":1} trailing',
+      '{"a":"\\x20"}', '{"a":1,"B":2, "a":3}', "[".repeat(70) + "]".repeat(70)].map(s => Buffer.from(s)),
+  ]) {
+    assert.equal((await dispatch(fixture(async () => ({ ...fixtureReply(), body })), "GET", endpoint)).status, 502);
+  }
+});
+
+test("does not reflect an origin credential that resembles a request ID", async () => {
+  const hexSecret = "a".repeat(32);
+  const gateway = fixture(async () => ({
+    ...fixtureReply(), headers: { "content-type": "application/json", "x-request-id": hexSecret },
+  }), { secret: hexSecret });
+  const result = await dispatch(gateway, "GET", base + "/customers");
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("x-request-id"), null);
+});
