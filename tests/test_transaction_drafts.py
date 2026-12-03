@@ -1,5 +1,6 @@
 """Read-only natural language drafting with the existing financial safety path."""
 
+import csv
 import tempfile
 import unittest
 from pathlib import Path
@@ -93,3 +94,38 @@ class TestTransactionDrafts(unittest.TestCase):
             result = draft("untrusted", lambda _: [], interpreter=lambda _: proposal)
             self.assertEqual(result["status"], "needs_details")
             self.assertNotIn("kind", result)
+
+
+    def test_synthetic_expression_evaluation(self):
+        self.service.add_customer(self.token, self.business, "Joy")
+        self.service.add_customer(self.token, self.business, "JOY")
+        other_token = self.service.login("other@example.test", "SyntheticPassword123!")
+        self.service.add_customer(other_token, self.other["business_id"], "Unknown")
+        before = self.db.read_bytes()
+        fixture = Path(__file__).with_name("transaction_draft_evaluation.tsv")
+        with fixture.open(encoding="ascii", newline="") as source:
+            for case in csv.DictReader(source, delimiter="|"):
+                with self.subTest(text=case["text"]):
+                    result = self.interpret(case["text"])
+                    self.assertEqual(result.get("kind"), case["kind"] or None)
+                    for key in ("total_kobo", "paid_kobo", "amount_kobo"):
+                        self.assertEqual(result.get(key), int(case[key]) if case[key] else None)
+                    if case["paid_kobo"]:
+                        self.assertEqual(result["balance_kobo"], int(case["total_kobo"]) - int(case["paid_kobo"]))
+                    self.assertEqual(result.get("customer_id"), self.customer if case["customer"] == "resolved" else None)
+                    if case["customer"] in {"ambiguous", "missing"}:
+                        self.assertIn("More than one" if case["customer"] == "ambiguous" else "No exact",
+                                      result["issues"]["customer"])
+                    self.assertEqual(set(result["issues"]), {case["issue"]} if case["issue"] else set())
+                    self.assertEqual(result["status"], "needs_details" if case["issue"] else "ready_for_review")
+                    self.assertTrue(result["confirmation_required"])
+        self.assertEqual(self.db.read_bytes(), before)
+
+    def test_unicode_matching_preserves_exact_casefold_and_ambiguity(self):
+        customer = self.service.add_customer(self.token, self.business, "Stra\u00dfe")
+        self.assertEqual(self.interpret("STRASSE paid back one thousand")["customer_id"], customer)
+        self.service.add_customer(self.token, self.business, "STRASSE")
+        self.service.add_customer(self.token, self.business, "Strasse")
+        result = self.interpret("Stra\u00dfe paid back one thousand")
+        self.assertNotIn("customer_id", result)
+        self.assertIn("More than one", result["issues"]["customer"])

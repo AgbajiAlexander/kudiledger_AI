@@ -10,17 +10,73 @@ from app.db.ledger import to_kobo
 NUMBER = r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{1,2})?"
 
 
+SMALL = dict(zip(
+    ("zero one two three four five six seven eight nine ten eleven twelve thirteen "
+     "fourteen fifteen sixteen seventeen eighteen nineteen").split(),
+    range(20), strict=True,
+))
+TENS = dict(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), range(20, 100, 10), strict=True))
+WORD = "|".join((*SMALL, *TENS, "hundred", "thousand", "and"))
+WORDS = rf"(?:{WORD})(?:[ -](?:{WORD})){{0,11}}"
+
+
+def _under_hundred(words):
+    if len(words) == 1 and words[0] in SMALL:
+        return SMALL[words[0]]
+    if words and words[0] in TENS:
+        if len(words) == 1:
+            return TENS[words[0]]
+        if len(words) == 2 and 1 <= SMALL.get(words[1], 0) <= 9:
+            return TENS[words[0]] + SMALL[words[1]]
+    raise ValueError("Unsupported number words")
+
+
+def _under_thousand(words):
+    if len(words) >= 2 and words[1] == "hundred" and 1 <= SMALL.get(words[0], 0) <= 9:
+        tail = words[2:]
+        remainder = _under_hundred(tail[1:] if tail[0:1] == ["and"] else tail) if tail else 0
+        if tail and not remainder:
+            raise ValueError("Unsupported number words")
+        return SMALL[words[0]] * 100 + remainder
+    return _under_hundred(words)
+
+
+def _amount(value):
+    if value is None or re.fullmatch(NUMBER, value):
+        return value
+    if not re.fullmatch(r"[a-z ]+(?:-[a-z ]+)*", value.lower()):
+        raise ValueError("Unsupported number words")
+    # Hyphens are allowed only inside conventional tens-and-units words.
+    for token in value.lower().split():
+        if "-" in token:
+            parts = token.split("-")
+            if len(parts) != 2 or parts[0] not in TENS or not 1 <= SMALL.get(parts[1], 0) <= 9:
+                raise ValueError("Unsupported number words")
+    words = value.lower().replace("-", " ").split()
+    if "thousand" not in words:
+        return str(_under_thousand(words))
+    pivot = words.index("thousand")
+    thousands = _under_thousand(words[:pivot])
+    tail = words[pivot + 1:]
+    conjunction = tail[:1] == ["and"]
+    remainder = _under_thousand(tail[1:] if conjunction else tail) if tail else 0
+    if not thousands or (tail and not remainder) or (conjunction and remainder >= 100):
+        raise ValueError("Unsupported number words")
+    return str(thousands * 1000 + remainder)
+
+
 def money(field):
-    return rf"(?:\u20a6\s*|NGN\s+)?(?P<{field}>{NUMBER})(?: naira)?"
+    return rf"(?:\u20a6\s*|NGN\s+)?(?P<{field}>{NUMBER}|{WORDS})(?: naira)?"
 
 SALE = re.compile(
     rf"{NAME} bought (?:goods|provisions|rice) (?:for|worth) {money('total')}"
-    rf"(?:(?: and paid |\. (?:he|she|they) paid )(?:(?P<full>everything|in full)|{money('paid')}))?",
+    rf"(?:(?: and |\. (?:he|she|they) )(?:(?P<zero>paid nothing|made no payment|did not pay(?: anything)?|never pay)"
+    rf"|(?:paid|don pay) (?:(?P<full>everything|in full)|(?:only )?{money('paid')}(?: upfront| as deposit)?)))?",
     re.I,
 )
 REPAYMENT = re.compile(
-    rf"{NAME} (?:paid back {money('back')}|paid(?: me)? {money('debt')} "
-    rf"(?:for (?:his|her|their) debt|from (?:his|her|their) outstanding balance))", re.I,
+    rf"{NAME} (?:(?:paid back|don pay back) {money('back')}|(?:paid(?: me)?|don pay(?: me)?|brought) {money('debt')} "
+    rf"(?:for (?:his|her|their) debt|towards (?:his|her|their) debt|from (?:his|her|their) outstanding balance))", re.I,
 )
 EXPENSE = re.compile(
     rf"I spent {money('amount')} on (?P<category>fuel|transport|rent|supplies)(?: today)?", re.I,
@@ -38,11 +94,12 @@ def interpret(text):
             continue
         fields = matched.groupdict()
         if kind == "sale":
-            return kind, {"name": fields["name"], "total": fields["total"],
-                          "paid": fields["total"] if fields["full"] else fields["paid"]}
+            total = _amount(fields["total"])
+            paid = "0" if fields["zero"] else total if fields["full"] else _amount(fields["paid"])
+            return kind, {"name": fields["name"], "total": total, "paid": paid}
         if kind == "repayment":
-            return kind, {"name": fields["name"], "amount": fields["back"] or fields["debt"]}
-        return kind, {"category": fields["category"].lower(), "amount": fields["amount"]}
+            return kind, {"name": fields["name"], "amount": _amount(fields["back"] or fields["debt"])}
+        return kind, {"category": fields["category"].lower(), "amount": _amount(fields["amount"])}
 
     # Preserve the tested conversation grammar as a fallback without enabling its commands.
     legacy = parse(body)
