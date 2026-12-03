@@ -35,6 +35,21 @@ def installed_memory():
     return values[0] * values[1] if min(values) > 0 else NOT_MEASURED
 
 
+def processor_label():
+    if sys.platform == "win32":
+        return os.environ.get("PROCESSOR_IDENTIFIER") or NOT_MEASURED
+    if sys.platform.startswith("linux"):
+        try:
+            with Path("/proc/cpuinfo").open(encoding="utf-8", errors="replace") as stream:
+                for line in stream.read(16 * 1024).splitlines():
+                    key, separator, value = line.partition(":")
+                    if separator and key.strip() == "model name" and value.strip():
+                        return value.strip()
+        except OSError:
+            return NOT_MEASURED
+    return NOT_MEASURED
+
+
 def inventory(directory):
     return {
         "scope": "CURRENT_EXECUTION_HOST",
@@ -42,7 +57,7 @@ def inventory(directory):
         "os": platform.system(),
         "os_release": platform.release(),
         "architecture": platform.machine(),
-        "processor": platform.processor() or NOT_MEASURED,
+        "processor": processor_label(),
         "logical_processors": os.cpu_count() or NOT_MEASURED,
         "installed_ram_bytes": installed_memory(),
         "disk_free_bytes": shutil.disk_usage(directory).free,
