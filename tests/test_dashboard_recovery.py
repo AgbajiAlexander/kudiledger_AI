@@ -27,6 +27,7 @@ class TestDashboardRecovery(unittest.TestCase):
     @unittest.skipUnless(find_chromium(), "Chromium browser is unavailable")
     def test_trader_flows_and_recovery_in_mobile_browser(self):
         page = (ROOT / "app/web/index.html").read_text(encoding="utf-8-sig")
+        page = page.replace('id="voice-demo" hidden', 'id="voice-demo" data-enabled hidden', 1)
         test_script = Path(__file__).with_suffix(".js").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

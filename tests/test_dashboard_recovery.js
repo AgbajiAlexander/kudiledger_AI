@@ -174,11 +174,127 @@
   go("overview");
   const draft = $("transaction-draft");
   assert(field(draft, "text").labels.length === 1, "draft input accessible name");
+  const startVoice = $("voice-start");
+  const stopVoice = $("voice-stop");
+  const discardVoice = $("voice-discard");
+  const sampleVoice = $("voice-sample");
+  const voiceStatus = $("voice-status");
+  const savedTimer = window.setTimeout;
+  let deadline;
+  let permissions = 0;
+  let deny = false;
+  let resolvePermission;
+  let deferPermission = false;
+  let recorder;
+  let track;
+  class FakeRecorder extends EventTarget {
+    static isTypeSupported(type) { return type === "audio/webm;codecs=opus"; }
+    state = "inactive";
+    constructor(stream, options) {
+      super();
+      assert(options.mimeType === "audio/webm;codecs=opus", "supported audio format");
+      recorder = this;
+    }
+    start(slice) {
+      assert(slice === 250, "bounded chunk cadence");
+      this.state = "recording";
+    }
+    chunk(bytes) {
+      const event = new Event("dataavailable");
+      event.data = { size: bytes };
+      this.dispatchEvent(event);
+    }
+    stop() {
+      this.state = "inactive";
+      queueMicrotask(() => this.dispatchEvent(new Event("stop")));
+    }
+  }
+  const devices = {
+    getUserMedia: async options => {
+      permissions++;
+      assert(options.audio === true && !options.video, "audio-only permission");
+      if (deny) throw new DOMException("Denied", "NotAllowedError");
+      if (deferPermission) await new Promise(resolve => { resolvePermission = resolve; });
+      track = { stopped: false, stop() { this.stopped = true; } };
+      return { getTracks: () => [track] };
+    }
+  };
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: devices });
+  window.MediaRecorder = undefined;
+  assert(!permissions && voiceStatus.getAttribute("role") === "status" && startVoice.tabIndex === 0,
+    "no implicit permission and accessible voice controls");
+  startVoice.click();
+  assert(!permissions && voiceStatus.textContent.includes("unavailable"), "typed fallback on unsupported browser");
+  window.MediaRecorder = FakeRecorder;
+  deny = true;
+  startVoice.click();
+  await tick();
+  assert(permissions === 1 && voiceStatus.textContent.includes("permission denied"), "permission denial fallback");
+  deny = false;
+  deferPermission = true;
+  startVoice.click();
+  discardVoice.click();
+  resolvePermission();
+  await tick();
+  assert(track.stopped && sampleVoice.disabled, "discard releases a late permission grant");
+  deferPermission = false;
+
+  window.setTimeout = (callback, delay, ...args) => {
+    if (delay !== 30000) return savedTimer(callback, delay, ...args);
+    deadline = callback;
+    return 0;
+  };
+  const voiceCalls = calls.length;
+  startVoice.focus();
+  startVoice.click();
+  await tick();
+  assert(recorder.state === "recording" && !stopVoice.disabled &&
+    voiceStatus.textContent.includes("Maximum 30 seconds"), "explicit start and announced limit");
+  recorder.chunk(512 * 1024 + 1);
+  assert(track.stopped && sampleVoice.disabled && voiceStatus.textContent.includes("exceeded"), "oversize discarded");
+  startVoice.click();
+  await tick();
+  recorder.chunk(100);
+  deadline();
+  await tick();
+  assert(track.stopped && !sampleVoice.disabled && !field(draft, "text").value, "timer stops without transcribing");
+  sampleVoice.click();
+  assert(field(draft, "text").value.includes("transport") && voiceStatus.textContent.includes("Synthetic"),
+    "sample requires explicit action and is labelled");
+  discardVoice.click();
+  assert(!field(draft, "text").value, "discard clears sample");
+  startVoice.click();
+  await tick();
+  go("expenses");
+  assert(track.stopped, "navigation stops recording");
+  go("overview");
+  startVoice.click();
+  await tick();
+  assert(calls.length === voiceCalls, "capture and sample did not transmit audio or initiate a draft");
+  $("logout").click();
+  assert(track.stopped, "logout immediately releases microphone");
+  await tick();
+  await signIn("other@example.test");
+  assert(!field(draft, "text").value && sampleVoice.disabled, "no voice state crosses business sessions");
+  $("logout").click();
+  await tick();
+  await signIn("owner@example.test");
+  go("overview");
+  startVoice.click();
+  await tick();
+  recorder.chunk(300);
+  stopVoice.click();
+  await tick();
+  assert(track.stopped && !sampleVoice.disabled, "manual stop releases tracks");
+  sampleVoice.click();
+  window.setTimeout = savedTimer;
   enter(draft, { text: "Musa bought goods for 250.01 and paid 100" });
   let focusedDraftHeading = false;
   $("sales-title").addEventListener("focus", () => { focusedDraftHeading = true; }, { once: true });
   submit(draft);
   await tick();
+  assert(calls.at(-1).path === "/api/v1/businesses/shop/transaction-drafts" &&
+    calls.at(-1).body.text === "Musa bought goods for 250.01 and paid 100", "only edited text reaches existing draft endpoint");
   assert(focusedDraftHeading && !posts().length &&
     !calls.some(call => call.method === "POST" && call.path.includes("/recovery")),
       "draft opens editable sale without initiating recovery or financial write");

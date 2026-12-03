@@ -45,6 +45,14 @@ The authenticated business-scoped endpoint `POST /api/v1/businesses/{business_id
 
 The offline grammar accepts numeric naira amounts and whole-naira words through 999,999, including "two thousand five hundred". Selected phrases include "don pay back", "paid nothing", and "brought one thousand towards his debt". Bare "brought one thousand" remains unresolved. Use a manual form for typed references, spoken kobo, mixed numerals and words, unsupported categories, currencies or phrasing. Voice, WhatsApp and external model providers are outside this slice.
 
+## Local voice capture demo
+
+Use a disposable synthetic database and start the app on loopback with `KUDILEDGER_VOICE_DEMO=1`. The control is hidden by default and is unavailable in HTTPS-required staging mode or on non-loopback requests. In an authenticated synthetic session, choose **Start recording** and grant microphone permission. Stop or discard the capture. The demo stops after 30 seconds and rejects captures above 512 KiB of delivered data. The browser delivers chunks periodically, and the app counts them and drops them as they arrive. It creates no playback URL and stores or uploads no audio.
+
+Choose **Use sample transcript** explicitly. This inserts fixed synthetic text unrelated to the recording. Edit it and select **Review draft** to send only text to the existing draft endpoint. Then use the separate confirmation in the editable financial form. Typed entry remains available if the device or browser cannot record. Navigation away from Overview, hiding the tab, and signing out release the microphone and clear voice-demo state.
+
+Before considering real recognition, review explicit consent, clear disclosure of where audio would go, retention and deletion, access controls, language accuracy on representative consented samples, and a manual fallback. This demo does not measure recognition accuracy or physical microphone compatibility.
+
 ## Mobile trader dashboard
 
 The six sections are **Overview**, **Customers**, **Sales**, **Repayments**, **Expenses**, and **Receipts**. Overview opens after sign-in and gives direct access to recording a sale, repayment, or expense. The same forms and ledger rules apply on phones, tablets, and desktops.
