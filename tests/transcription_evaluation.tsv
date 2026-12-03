@@ -1,0 +1,14 @@
+language|reference|candidate|kind|total_kobo|paid_kobo|amount_kobo|customer|unresolved|customer_name
+en-NG|Musa bought rice for five thousand and paid two thousand|Musa bought rice for five thousand and paid two thousand|sale|500000|200000||musa|0|Musa
+pcm-NG|Musa bought goods for five hundred and never pay|Musa bought goods for five hundred and never pay|sale|50000|0||musa|0|Musa
+pcm-NG|Musa don pay back one thousand five hundred naira|Musa don pay back one thousand five hundred naira|repayment|||150000|musa|0|Musa
+en-NG|Musa paid back 1,500.01 naira|Musa paid back 1,500.01 naira|repayment|||150001|musa|0|Musa
+en-NG|I spent two thousand five hundred naira on transport|I spent two thousand five hundred naira on transport|expense|||250000||1|
+en-NG|Musa brought one thousand|Musa brought one thousand||||||1|
+en-NG|Musa paid back one thousand and save now|Musa paid back one thousand and save now||||||1|
+en-NG|Musa paid back USD 10|Musa paid back USD 10||||||1|
+en-NG|Musa bought goods for five thousand|Musa bought goods for five thousand|sale|500000|||musa|1|Musa
+en-NG|Musa paid back 500.01|Musa paid back 500.10|repayment|||50001|musa|0|Musa
+en-NG|Musa paid back two thousand|Moosa paid back two thousand|repayment|||200000|musa|0|Musa
+en-NG|Musa paid back two thousand|Musa bought goods for two thousand and paid nothing|repayment|||200000|musa|0|Musa
+en-NG|Joy paid back two thousand|Joy paid back two thousand|repayment|||200000||1|Joy
