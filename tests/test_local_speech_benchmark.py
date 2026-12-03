@@ -181,23 +181,85 @@ class TestLocalSpeechBenchmark(unittest.TestCase):
                 self.evaluate()
             infer.assert_not_called()
 
-    def test_kernel_checks_reject_unisolated_or_unlimited_worker(self):
+    def test_network_failures_propagate_through_cli_and_inference(self):
+        from app.conversation.transcription import TranscriptionRequest, TranscriptionStatus
+
+        request = TranscriptionRequest(self.fixture.audio, "audio/wav", 10, "en-NG")
+        adapter = bench.LocalSpeechAdapter(self.plan, self.binary, self.weights)
+        for code in ("NETWORK_NAMESPACE_NOT_SEPARATE", "NETWORK_UNEXPECTED_INTERFACE"):
+            with self.subTest(code=code), patch.object(bench, "require_linux"), \
+                    patch.object(bench, "sandbox_command"), \
+                    patch.object(bench, "worker_response", return_value={"status": code}), \
+                    patch("sqlite3.connect", side_effect=AssertionError), \
+                    redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr:
+                self.assertEqual(bench.main(["--probe-python", "3.12.3"]), 1)
+                self.assertEqual(stderr.getvalue(), code + "\n")
+                self.assertEqual(stdout.getvalue(), "")
+                result, status, peak = adapter.recognize(request)
+                self.assertEqual(result.status, TranscriptionStatus.TRANSCRIPTION_FAILED)
+                self.assertEqual(status, code)
+                self.assertIsNone(result.text)
+                self.assertIsNone(peak)
+
+    def test_incomplete_isolation_report_still_fails_closed(self):
+        with patch.object(bench, "sandbox_command"), patch.object(
+                bench, "worker_response", return_value={"status": "ISOLATED"}):
+            with self.assertRaisesRegex(bench.BenchmarkError, "^NETWORK_ISOLATION_UNVERIFIED$"):
+                bench.verify_isolation("3.12.3")
+
+    def test_kernel_checks_reject_unsafe_network_runtime_privileges_and_limits(self):
         runtime = sys.version.split()[0]
         resource = SimpleNamespace(**{"RLIMIT_" + name.upper(): name for name in worker.LIMITS})
-        resource.getrlimit = lambda name: (worker.LIMITS[name],) * 2
-        files = {"/proc/net/dev": "header\nheader\n lo: 0", "/proc/self/status": "NoNewPrivs: 1\nCapEff: 0"}
+        resource.getrlimit = Mock(side_effect=lambda name: (worker.LIMITS[name],) * 2)
+        header = (
+            "Inter-| Receive | Transmit\n"
+            " face |bytes packets errs drop fifo frame compressed multicast"
+            "|bytes packets errs drop fifo colls carrier compressed\n"
+        )
+        counters = " ".join(["0"] * 16)
+        loopback = f" lo: {counters}\n"
+        files = {"/proc/net/dev": header + loopback, "/proc/self/status": "NoNewPrivs: 1\nCapEff: 0"}
+
+        def read(path, **_):
+            if path.as_posix() not in files:
+                raise FileNotFoundError
+            return files[path.as_posix()]
+
         with patch.dict(sys.modules, {"resource": resource}), \
-                patch.object(worker.Path, "read_text", autospec=True, side_effect=lambda path, **_: files[path.as_posix()]), \
+                patch.object(worker.Path, "read_text", autospec=True, side_effect=read) as read_file, \
                 patch.object(worker.os, "readlink", return_value="worker-network"):
-            worker.isolation("host-network", runtime)
-            with self.assertRaisesRegex(worker.WorkerError, "NETWORK_ISOLATION_FAILED"):
+            with self.assertRaisesRegex(worker.WorkerError, "^RUNTIME_PIN_MISMATCH$"):
+                worker.isolation("host-network", "0.0.0")
+            with self.assertRaisesRegex(worker.WorkerError, "^NETWORK_NAMESPACE_NOT_SEPARATE$"):
                 worker.isolation("worker-network", runtime)
-            files["/proc/net/dev"] += "\n eth0: 0"
-            with self.assertRaisesRegex(worker.WorkerError, "NETWORK_ISOLATION_FAILED"):
+            read_file.assert_not_called()
+            files["/proc/net/dev"] += f" example0: {counters}\n"
+            with self.assertRaisesRegex(worker.WorkerError, "^NETWORK_UNEXPECTED_INTERFACE$"):
                 worker.isolation("host-network", runtime)
-            files["/proc/net/dev"] = "header\nheader\n lo: 0"
-            resource.getrlimit = lambda name: (-1, -1)
-            with self.assertRaisesRegex(worker.WorkerError, "RESOURCE_LIMIT_UNVERIFIED"):
+            for invalid in ("", header, header + " lo: 0", header + loopback * 2):
+                with self.subTest(invalid=invalid):
+                    files["/proc/net/dev"] = invalid
+                    with self.assertRaisesRegex(worker.WorkerError, "^NETWORK_ISOLATION_FAILED$"):
+                        worker.isolation("host-network", runtime)
+            del files["/proc/net/dev"]
+            with patch.object(sys, "argv", ["worker.py", "probe", "host-network", runtime]), \
+                    redirect_stdout(io.StringIO()) as stdout:
+                worker.main()
+            self.assertEqual(json.loads(stdout.getvalue()), {"status": "WORKER_RESOURCE_ERROR"})
+            resource.getrlimit.assert_not_called()
+
+            files["/proc/net/dev"] = header + loopback
+            for unsafe in ("NoNewPrivs: 0\nCapEff: 0", "NoNewPrivs: 1\nCapEff: 1"):
+                files["/proc/self/status"] = unsafe
+                with self.assertRaisesRegex(worker.WorkerError, "^WORKER_PRIVILEGES_UNSAFE$"):
+                    worker.isolation("host-network", runtime)
+            resource.getrlimit.assert_not_called()
+            files["/proc/self/status"] = "NoNewPrivs: 1\nCapEff: 0"
+            worker.isolation("host-network", runtime)
+            self.assertEqual({call.args[0] for call in resource.getrlimit.call_args_list}, set(worker.LIMITS))
+            resource.getrlimit.side_effect = None
+            resource.getrlimit.return_value = (-1, -1)
+            with self.assertRaisesRegex(worker.WorkerError, "^RESOURCE_LIMIT_UNVERIFIED$"):
                 worker.isolation("host-network", runtime)
 
 

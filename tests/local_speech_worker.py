@@ -27,9 +27,24 @@ def isolation(parent_network, python_version):
     if sys.version.split()[0] != python_version:
         raise WorkerError("RUNTIME_PIN_MISMATCH")
     if os.readlink("/proc/self/ns/net") == parent_network:
+        raise WorkerError("NETWORK_NAMESPACE_NOT_SEPARATE")
+    lines = Path("/proc/net/dev").read_text(encoding="ascii").splitlines()
+    if (len(lines) < 3 or [part.strip() for part in lines[0].split("|")] != ["Inter-", "Receive", "Transmit"]
+            or [" ".join(part.split()) for part in lines[1].split("|")] != [
+                "face", "bytes packets errs drop fifo frame compressed multicast",
+                "bytes packets errs drop fifo colls carrier compressed",
+            ]):
         raise WorkerError("NETWORK_ISOLATION_FAILED")
-    interfaces = Path("/proc/net/dev").read_text(encoding="ascii").splitlines()[2:]
-    if any(line.split(":", 1)[0].strip() != "lo" for line in interfaces):
+    interfaces = []
+    for line in lines[2:]:
+        name, separator, counters = line.rpartition(":")
+        fields = counters.split()
+        if not separator or not name.strip() or len(fields) != 16 or not all(field.isdecimal() for field in fields):
+            raise WorkerError("NETWORK_ISOLATION_FAILED")
+        interfaces.append(name.strip())
+    if any(name != "lo" for name in interfaces):
+        raise WorkerError("NETWORK_UNEXPECTED_INTERFACE")
+    if interfaces != ["lo"]:
         raise WorkerError("NETWORK_ISOLATION_FAILED")
     status = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
     if status["NoNewPrivs"].strip() != "1" or int(status["CapEff"], 16):
