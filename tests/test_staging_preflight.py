@@ -71,6 +71,31 @@ class TestStagingPreflight(unittest.TestCase):
                     with self.subTest(reason=reason), self.assertRaisesRegex(PreflightError, "^" + reason + "$"):
                         check_config(env, 1000, ORIGIN)
 
+    def test_gateway_environment_requires_capture_and_separate_https_backend(self):
+        example = (Path(__file__).resolve().parents[1] / "deploy/staging/gateway.env.example").read_text()
+        frontend = "https://dashboard.example.test"
+        backend = "https://backend.example.test"
+        secret = "A" * 43
+        credential = f"KUDILEDGER_ORIGIN_SECRET={secret}\n"
+        with tempfile.TemporaryDirectory() as folder:
+            env = Path(folder) / "gateway.env"
+            with patch("scripts.staging_preflight.private"), patch.object(Path, "stat") as info:
+                info.return_value.st_mode = 0o600
+                env.write_text(example + credential, encoding="utf-8")
+                check_config(env, 1000, frontend, gateway=True)
+                cases = (
+                    (example, "valid origin credential"),
+                    (example + credential.replace(secret, "short"), "valid origin credential"),
+                    ((example + credential).replace("MODE=gateway", "MODE=direct"), "explicit gateway"),
+                    ((example + credential).replace(backend, frontend), "separate HTTPS monitor"),
+                    ((example + credential).replace(backend, "http://backend.example.test"), "bare HTTPS origin"),
+                    ((example + credential).replace("MODE=capture", "MODE=smtp"), "synthetic capture mail"),
+                )
+                for content, reason in cases:
+                    env.write_text(content, encoding="utf-8")
+                    with self.subTest(reason=reason), self.assertRaisesRegex(PreflightError, reason):
+                        check_config(env, 1000, frontend, gateway=True)
+
     def test_edge_rejects_missing_headers_and_nonmatching_redirect(self):
         with patch("scripts.staging_preflight.reply", return_value=(200, {})):
             with self.assertRaisesRegex(PreflightError, "security headers"):

@@ -6,8 +6,9 @@ import ssl
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from re import fullmatch
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
 from app.operations.pilot import backup_database
@@ -34,20 +35,31 @@ class RejectRedirects(HTTPRedirectHandler):
         return None
 
 
-def check_health(origin, ca_file=None):
+def check_health(origin, ca_file=None, *, origin_secret=None):
     if urlsplit(origin).scheme != "https":
         return False
     try:
         context = ssl.create_default_context(cafile=ca_file)
-        opener = build_opener(HTTPSHandler(context=context), RejectRedirects())
-        with opener.open(origin.rstrip("/") + "/health", timeout=5) as response:
+        handlers = [HTTPSHandler(context=context), RejectRedirects()]
+        headers = {}
+        if origin_secret is not None:
+            # The credential is restricted to the bare HTTPS backend origin.
+            target = urlsplit(origin)
+            if (not target.hostname or target.username is not None or target.path or target.query or
+                    target.fragment or not fullmatch(r"[A-Za-z0-9_-]{32,128}", origin_secret)):
+                return False
+            handlers.append(ProxyHandler({}))
+            headers["X-KudiLedger-Origin"] = origin_secret
+        opener = build_opener(*handlers)
+        request = Request(origin.rstrip("/") + "/health", headers=headers)
+        with opener.open(request, timeout=5) as response:
             return response.status == 200 and json.loads(response.read(4096)).get("status") == "ok"
     except (OSError, ValueError, AttributeError):
         return False
 
 
-def monitor(database, origin, ca_file=None):
-    healthy = check_health(origin, ca_file)
+def monitor(database, origin, ca_file=None, *, origin_secret=None):
+    healthy = check_health(origin, ca_file, origin_secret=origin_secret)
     alerts = [] if healthy else ["availability"]
     counts = {}
     try:
@@ -91,7 +103,11 @@ def main():
             invite(database, args.email, args.business, AccountMail.from_environment())
             result = {"event": "pilot_invite_dispatched"}
         elif args.command == "monitor":
-            result = monitor(database, os.environ["KUDILEDGER_PUBLIC_ORIGIN"], args.ca_file)
+            if os.environ.get("KUDILEDGER_ORIGIN_MODE") == "gateway":
+                result = monitor(database, os.environ["KUDILEDGER_MONITOR_ORIGIN"], args.ca_file,
+                                 origin_secret=os.environ["KUDILEDGER_ORIGIN_SECRET"])
+            else:
+                result = monitor(database, os.environ["KUDILEDGER_PUBLIC_ORIGIN"], args.ca_file)
         else:
             result = scheduled_backup(database, os.environ["KUDILEDGER_BACKUP_DIR"])
     except Exception:

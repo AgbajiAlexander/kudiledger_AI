@@ -44,7 +44,7 @@ def origin_url(value):
     return url
 
 
-def check_config(path, service_uid, expected_origin):
+def check_config(path, service_uid, expected_origin, *, gateway=False):
     private(path, 0)
     settings = {}
     for raw in path.read_text(encoding="utf-8").splitlines():
@@ -58,12 +58,20 @@ def check_config(path, service_uid, expected_origin):
         settings[name] = value
 
     require(settings.get("KUDILEDGER_REQUIRE_HTTPS") == "1", "HTTPS environment enforcement")
-    require(settings.get("KUDILEDGER_ORIGIN_MODE") == "direct" and not settings.get("KUDILEDGER_ORIGIN_SECRET"),
-            "explicit direct staging origin mode")
+    if gateway:
+        require(settings.get("KUDILEDGER_ORIGIN_MODE") == "gateway" and
+                re.fullmatch(r"[A-Za-z0-9_-]{32,128}", settings.get("KUDILEDGER_ORIGIN_SECRET", "")),
+                "explicit gateway staging mode and valid origin credential")
+        origin_url(settings.get("KUDILEDGER_MONITOR_ORIGIN", ""))
+        require(settings["KUDILEDGER_MONITOR_ORIGIN"] != expected_origin, "separate HTTPS monitor origin")
+    else:
+        require(settings.get("KUDILEDGER_ORIGIN_MODE") == "direct" and not settings.get("KUDILEDGER_ORIGIN_SECRET"),
+                "explicit direct staging origin mode")
     origin_url(settings.get("KUDILEDGER_PUBLIC_ORIGIN", ""))
     require(settings["KUDILEDGER_PUBLIC_ORIGIN"] == expected_origin, "configured HTTPS origin")
     mode = settings.get("KUDILEDGER_MAIL_MODE")
     require(mode in {"capture", "smtp"}, "account mail mode")
+    require(not gateway or mode == "capture", "gateway staging requires synthetic capture mail")
     database = Path(settings.get("KUDILEDGER_DB", ""))
     backup = Path(settings.get("KUDILEDGER_BACKUP_DIR", ""))
     require(database.parent == Path("/var/lib/kudiledger") and backup == Path("/var/backups/kudiledger"),
@@ -129,7 +137,10 @@ def main():
     choice = parser.add_mutually_exclusive_group(required=True)
     choice.add_argument("--edge", action="store_true", help="Probe from an independent network")
     choice.add_argument("--env-file", type=Path, help="Check the approved host environment and private files")
+    parser.add_argument("--gateway", action="store_true", help="Validate gateway-hosted staging settings")
     args = parser.parse_args()
+    if args.gateway and args.edge:
+        parser.error("gateway staging requires --env-file; use the hosted acceptance matrix for edge checks")
     try:
         origin_url(args.origin)
         if args.edge:
@@ -140,7 +151,7 @@ def main():
                 raise PreflightError("host file inspection requires Linux")
             import pwd
 
-            check_config(args.env_file, pwd.getpwnam("kudiledger").pw_uid, args.origin)
+            check_config(args.env_file, pwd.getpwnam("kudiledger").pw_uid, args.origin, gateway=args.gateway)
             print("PASS private file ownership, modes and staging environment")
     except PreflightError as error:
         parser.exit(1, f"FAIL {error}\n")
