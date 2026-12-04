@@ -1,0 +1,31 @@
+{
+	admin off
+	skip_install_trust
+	log {
+		format filter {
+			wrap json
+			fields {
+				request delete
+			}
+		}
+	}
+}
+
+{$KUDILEDGER_GATEWAY_SITE} {
+	request_body {
+		max_size 64KB
+	}
+	@origin path /health /api/v1/*
+	handle @origin {
+		reverse_proxy 127.0.0.1:8000 {
+			header_up -Forwarded
+			header_up -X-Real-IP
+			header_up X-Forwarded-For {remote_host}
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Forwarded-Host {host}
+		}
+	}
+	handle {
+		respond 404
+	}
+}

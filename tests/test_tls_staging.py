@@ -63,6 +63,12 @@ def shutdown(process):
 class TestTLSStaging(unittest.TestCase):
     @unittest.skipUnless(find_caddy(), "Set KUDILEDGER_CADDY to run the loopback TLS staging test")
     def test_real_tls_proxy_headers_csp_and_browser(self):
+        subprocess.run(
+            [find_caddy(), "adapt", "--adapter", "caddyfile", "--config",
+             str(ROOT / "deploy/staging/Caddyfile.gateway")],
+            env={**os.environ, "KUDILEDGER_GATEWAY_SITE": "backend.example.test"},
+            check=True, capture_output=True, timeout=10,
+        )
         with tempfile.TemporaryDirectory() as folder, ExitStack() as cleanup:
             root = Path(folder)
             database = root / "staging.sqlite"

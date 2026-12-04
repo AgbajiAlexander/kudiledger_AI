@@ -22,6 +22,7 @@ import uvicorn
 from fastapi.testclient import TestClient
 
 from app.api.main import create_app
+from app.operations.staging import check_health
 from app.services.account_mail import AccountMail
 from app.services.reports import LAGOS
 from app.services.telemetry import StagingLedger
@@ -226,6 +227,9 @@ class TestGatewayBookkeeping(unittest.TestCase):
             cleanup.callback(worker.join, 10)
             cleanup.callback(setattr, server, "should_exit", True)
             wait_for(lambda: server.started)
+            self.assertFalse(check_health(upstream, str(cert)))
+            self.assertFalse(check_health(upstream, str(cert), origin_secret=secrets.token_urlsafe(32)))
+            self.assertTrue(check_health(upstream, str(cert), origin_secret=secret))
 
             server_log = cleanup.enter_context((root / "gateway.log").open("wb"))
             process = subprocess.Popen(

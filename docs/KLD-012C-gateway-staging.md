@@ -1,0 +1,16 @@
+# KLD-012C gateway-only synthetic staging
+
+This profile is for the protected synthetic Preview described in [the gateway design](KLD-012B-interactive-gateway.md). Installation, DNS, credentials, off-host storage and provider changes require separate approval. Production remains NO-GO.
+
+## Host profile
+
+- Use the gateway service and Caddyfile from `deploy/staging`. Validate the service with `systemd-analyze verify` and the Caddyfile with `caddy validate --adapter caddyfile --config /path/to/Caddyfile.gateway` in the approved target environment before enabling either. Set `KUDILEDGER_GATEWAY_SITE` in Caddy's service environment to the approved bare backend hostname so Caddy enables HTTPS and redirects HTTP. Verify certificate issuance and renewal and restrict backend ingress where the gateway transport allows it.
+- Install the reviewed gateway environment as root-owned mode 0600 at `/etc/kudiledger/staging.env`. Set the dashboard Preview HTTPS origin for captured links and the separate backend HTTPS origin for monitoring. Inject the same origin credential into FastAPI and the Preview function outside Git. Caddy preserves the supplied origin credential for FastAPI validation. It requires no copy of the credential. Keep Uvicorn on loopback with one worker.
+- Initialize the synthetic database in the private service data directory first. Run `python scripts/staging_preflight.py https://APPROVED-PREVIEW-HOST --gateway --env-file /etc/kudiledger/staging.env` with authorized access to the environment file. The command reports configuration and permissions only. On the approved host, verify TLS, proxy-header trust, malformed-request handling and direct-origin denial separately.
+- Run only one API service against the database. Use the existing backup and monitor units with this environment. The monitor checks the HTTPS backend with the origin credential, refuses redirects and bypasses proxy environment variables for that credentialed request. Its availability result does not cover the Vercel Preview. Use a separate protected end-to-end monitor there.
+
+## Backup and isolated restoration
+
+Run the existing SQLite online backup timer at 02:00 Africa/Lagos. The unit writes a private snapshot and SHA-256 file under `/var/backups/kudiledger`; configure a separately approved, least-privilege uploader to encrypt the snapshot and digest before transferring them off host. Verify the uploaded copy and alert if the latest verified copy is older than 24 hours. Keep restore access and decryption custody separate. Review the proposed 30-day retention with the owner.
+
+Restore to a new path on an isolated synthetic host. Verify the digest against the independently retained manifest, then run `python -m app.operations.pilot restore SNAPSHOT NEW_DATABASE --sha256 EXPECTED_DIGEST` and `python -m app.operations.pilot verify NEW_DATABASE`. The restore invalidates sessions and outstanding account links. Compare exact-kobo balances, committed references, recovery journal and audit counts with the source evidence. For any approved cutover, freeze writes and fence the original writer before starting the replacement, then reconcile effects after the snapshot before resuming. Record the measured RPO and RTO against the proposed 24-hour and two-hour targets. Off-host encryption, transfer and actual-host restore remain acceptance gates.
