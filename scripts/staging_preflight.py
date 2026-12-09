@@ -20,6 +20,115 @@ def require(condition, label):
         raise PreflightError(label)
 
 
+# Deliberately closed profiles. Any changed directive needs a policy review.
+GATEWAY_UNIT = {
+    "Unit": {"Description": "KudiLedger synthetic gateway-only staging API", "After": "network.target"},
+    "Service": {
+        "Type": "simple",
+        "User": "kudiledger",
+        "Group": "kudiledger",
+        "WorkingDirectory": "/opt/kudiledger/current",
+        "EnvironmentFile": "/etc/kudiledger/staging.env",
+        "Environment": "PYTHONDONTWRITEBYTECODE=1",
+        "ExecStart": (
+            "/opt/kudiledger/venv/bin/python -m uvicorn app.api.hosted:app "
+            "--host 127.0.0.1 --port 8000 --workers 1 --proxy-headers "
+            "--forwarded-allow-ips=127.0.0.1 --no-access-log"
+        ),
+        "Restart": "on-failure",
+        "UMask": "0077",
+        "NoNewPrivileges": "yes",
+        "PrivateTmp": "yes",
+        "ProtectSystem": "strict",
+        "ProtectHome": "yes",
+        "ReadWritePaths": "/var/lib/kudiledger",
+        "InaccessiblePaths": "/var/backups/kudiledger",
+        "CapabilityBoundingSet": "",
+        "RestrictSUIDSGID": "yes",
+    },
+    "Install": {"WantedBy": "multi-user.target"},
+}
+
+GATEWAY_CADDY = """{
+admin off
+skip_install_trust
+log {
+format filter {
+wrap json
+fields {
+request delete
+}
+}
+}
+}
+{$KUDILEDGER_GATEWAY_SITE} {
+request_body {
+max_size 64KB
+}
+@origin path /health /api/v1/*
+handle @origin {
+reverse_proxy 127.0.0.1:8000 {
+header_up -Forwarded
+header_up -X-Real-IP
+header_up X-Forwarded-For {remote_host}
+header_up X-Forwarded-Proto {scheme}
+header_up X-Forwarded-Host {host}
+}
+}
+handle {
+respond 404
+}
+}""".splitlines()
+
+
+def template_lines(path, label):
+    metadata = path.lstat()
+    require(stat.S_ISREG(metadata.st_mode) and metadata.st_size <= 16384,
+            f"{label}: expected a bounded regular file")
+    if os.name == "posix":
+        require(not metadata.st_mode & 0o7133, f"{label}: unsafe template permissions")
+    with path.open("rb") as source:
+        content = source.read(16385).replace(b"\r\n", b"\n")
+    require(len(content) <= 16384 and re.fullmatch(rb"[\x20-\x7e\t\n]+", content),
+            f"{label}: unsupported template encoding or control character")
+    return [(number, line.strip(" \t")) for number, line in
+            enumerate(content.decode("ascii").split("\n"), 1) if line.strip(" \t")]
+
+
+def check_gateway_unit(path):
+    require(not os.path.lexists(path.with_name(path.name + ".d")),
+            "systemd unit: adjacent drop-in directory requires effective host review")
+    sections = {}
+    current = None
+    for number, line in template_lines(path, "systemd unit"):
+        require(not line.endswith("\\"), f"systemd unit line {number}: continuations are unsupported")
+        if line.startswith(("#", ";")):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            current = line[1:-1]
+            require(current in GATEWAY_UNIT and current not in sections,
+                    f"systemd unit line {number}: unsupported or repeated section")
+            sections[current] = set()
+            continue
+        name, separator, value = line.partition("=")
+        expected = GATEWAY_UNIT.get(current, {})
+        require(separator and name in expected and name not in sections[current],
+                f"systemd unit line {number}: unsupported or repeated directive")
+        require(value == expected[name], f"systemd unit line {number}: invalid {name}")
+        sections[current].add(name)
+    for section, expected in GATEWAY_UNIT.items():
+        missing = expected.keys() - sections.get(section, set())
+        require(not missing, f"systemd unit: missing [{section}] {', '.join(sorted(missing))}")
+
+
+def check_gateway_caddy(path):
+    lines = template_lines(path, "Caddyfile")
+    for position, (number, line) in enumerate(lines):
+        require(position < len(GATEWAY_CADDY) and line == GATEWAY_CADDY[position],
+                f"Caddyfile line {number}: outside the approved gateway profile")
+    require(len(lines) == len(GATEWAY_CADDY), "Caddyfile: incomplete gateway profile")
+
+
 def private(path, owner, *, directory=False):
     require(path.is_absolute() and path.resolve() == path and
             not path.is_relative_to(Path(__file__).resolve().parents[1]), "private path location")
@@ -133,26 +242,39 @@ def check_edge(origin, *, http_port=80, context=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("origin", help="Approved bare HTTPS origin")
-    choice = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument("origin", nargs="?", help="Approved bare HTTPS origin")
+    choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--edge", action="store_true", help="Probe from an independent network")
     choice.add_argument("--env-file", type=Path, help="Check the approved host environment and private files")
     parser.add_argument("--gateway", action="store_true", help="Validate gateway-hosted staging settings")
+    parser.add_argument("--unit-file", type=Path, help="Explicit gateway systemd unit to validate")
+    parser.add_argument("--caddy-file", type=Path, help="Explicit gateway Caddyfile to validate")
     args = parser.parse_args()
-    if args.gateway and args.edge:
-        parser.error("gateway staging requires --env-file; use the hosted acceptance matrix for edge checks")
+    if args.gateway:
+        if args.edge or not (args.unit_file and args.caddy_file):
+            parser.error("gateway static validation requires --unit-file and --caddy-file")
+    elif args.unit_file or args.caddy_file or not (args.edge or args.env_file):
+        parser.error("specify --edge or --env-file for direct staging, or select --gateway")
+    if (args.edge or args.env_file) and not args.origin:
+        parser.error("origin is required with --edge or --env-file")
     try:
-        origin_url(args.origin)
+        if args.origin:
+            origin_url(args.origin)
+        if args.gateway:
+            print(f"Inspecting systemd unit {str(args.unit_file)!r} and Caddyfile {str(args.caddy_file)!r}")
+            check_gateway_unit(args.unit_file)
+            check_gateway_caddy(args.caddy_file)
+            print("PASS supplied gateway templates; effective host configuration and TLS require separate verification")
         if args.edge:
             check_edge(args.origin)
             print("PASS HTTPS edge, redirect, conflicting scheme headers and dashboard headers")
-        else:
+        elif args.env_file:
             if os.name != "posix":
                 raise PreflightError("host file inspection requires Linux")
             import pwd
 
             check_config(args.env_file, pwd.getpwnam("kudiledger").pw_uid, args.origin, gateway=args.gateway)
-            print("PASS private file ownership, modes and staging environment")
+            print(f"PASS private file ownership, modes and staging environment {str(args.env_file)!r}")
     except PreflightError as error:
         parser.exit(1, f"FAIL {error}\n")
     except (OSError, KeyError, ValueError, RuntimeError, http.client.HTTPException):
