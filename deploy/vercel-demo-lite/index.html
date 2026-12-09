@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en-NG">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>KudiLedger Demo Lite</title>
+  <link rel="stylesheet" href="./demo.css">
+  <script defer src="./demo.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="shell brand"><span class="brand-mark" aria-hidden="true">₦</span><span>KudiLedger <small>Demo Lite</small></span></div>
+  </header>
+  <div class="demo-banner">DEMO MODE — Fictional data. No real financial transactions are recorded.</div>
+  <div class="shell layout">
+    <nav aria-label="Demo sections" class="nav">
+      <a href="#dashboard">Dashboard</a><a href="#customers">Customers</a>
+      <a href="#sales">Sales</a><a href="#repayments">Repayments</a>
+      <a href="#expenses">Expenses</a><a href="#receipts">Receipts</a><a href="#history">History</a>
+    </nav>
+    <main id="main" tabindex="-1">
+      <div class="business"><span>KudiLedger Demo Provision Store</span><button id="reset" type="button" class="secondary">Reset demonstration</button></div>
+      <p id="status" class="status" role="status"></p>
+      <section id="dashboard" aria-labelledby="dashboard-title">
+        <div class="hero">
+          <h1 id="dashboard-title" tabindex="-1">Dashboard</h1>
+          <p>Track sales, payments and what customers still owe.</p>
+        </div>
+        <div class="metrics">
+          <div><span>Total sales</span><strong id="total-sales"></strong></div>
+          <div><span>Cash received</span><strong id="cash-received"></strong></div>
+          <div class="debt"><span>Outstanding customer debt</span><strong id="outstanding"></strong></div>
+          <div><span>Expenses</span><strong id="total-expenses"></strong></div>
+        </div>
+        <div class="actions"><a class="button" href="#sales">Record a sale</a><a class="button secondary" href="#repayments">Record a repayment</a><a class="button secondary" href="#expenses">Record an expense</a></div>
+        <h2>Recent activity</h2>
+        <ul id="recent" class="records"></ul>
+      </section>
+      <section id="customers" aria-labelledby="customers-title" hidden>
+        <h1 id="customers-title" tabindex="-1">Customers</h1>
+        <div class="panel"><h2>Musa Demo</h2><p>Outstanding debt <strong id="customer-debt"></strong></p><ul id="customer-records" class="records"></ul></div>
+      </section>
+      <section id="sales" aria-labelledby="sales-title" hidden>
+        <h1 id="sales-title" tabindex="-1">Record a sale</h1>
+        <form class="panel" id="sale-form">
+          <p>Fictional customer <strong>Musa Demo</strong></p>
+          <label for="sale-amount">Sale total (₦)</label><input id="sale-amount" name="amount" inputmode="decimal" required maxlength="12" placeholder="2500.01">
+          <label for="sale-paid">Paid at sale (₦)</label><input id="sale-paid" name="paid" inputmode="decimal" required maxlength="12" value="0.00">
+          <button type="submit">Simulate sale</button>
+          <p class="error" role="alert"></p>
+        </form>
+      </section>
+      <section id="repayments" aria-labelledby="repayments-title" hidden>
+        <h1 id="repayments-title" tabindex="-1">Record a repayment</h1>
+        <form class="panel" id="repayment-form">
+          <p>Musa Demo owes <strong id="repayment-debt"></strong></p>
+          <label for="repayment-amount">Repayment amount (₦)</label><input id="repayment-amount" name="amount" inputmode="decimal" required maxlength="12" placeholder="500.00">
+          <button type="submit">Simulate repayment</button>
+          <p class="error" role="alert"></p>
+        </form>
+      </section>
+      <section id="expenses" aria-labelledby="expenses-title" hidden>
+        <h1 id="expenses-title" tabindex="-1">Record an expense</h1>
+        <form class="panel" id="expense-form">
+          <label for="expense-amount">Expense amount (₦)</label><input id="expense-amount" name="amount" inputmode="decimal" required maxlength="12" placeholder="200.00">
+          <button type="submit">Simulate expense</button>
+          <p class="error" role="alert"></p>
+        </form>
+      </section>
+      <section id="receipts" aria-labelledby="receipts-title" hidden>
+        <h1 id="receipts-title" tabindex="-1">Sample receipts</h1>
+        <label for="receipt-select">Demo transaction</label><select id="receipt-select"></select>
+        <article id="receipt" class="panel receipt" aria-label="Demonstration receipt"></article>
+        <button type="button" id="print">Print sample receipt</button>
+      </section>
+      <section id="history" aria-labelledby="history-title" hidden>
+        <h1 id="history-title" tabindex="-1">Transaction history</h1>
+        <ul id="history-records" class="records"></ul>
+      </section>
+    </main>
+  </div>
+  <footer class="shell">Personal, non-commercial demonstration. Refreshing restores the sample records.</footer>
+</body>
+</html>
