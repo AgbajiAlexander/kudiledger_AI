@@ -27,15 +27,15 @@
       <section id="dashboard" aria-labelledby="dashboard-title">
         <div class="hero">
           <h1 id="dashboard-title" tabindex="-1">Dashboard</h1>
-          <p>Track sales, payments and what customers still owe.</p>
+          <p>See who owes you and what you’ve collected.</p>
         </div>
         <div class="metrics">
-          <div><span>Total sales</span><strong id="total-sales"></strong></div>
-          <div><span>Cash received</span><strong id="cash-received"></strong></div>
-          <div class="debt"><span>Outstanding customer debt</span><strong id="outstanding"></strong></div>
-          <div><span>Expenses</span><strong id="total-expenses"></strong></div>
+          <div class="debt"><span>Money customers owe</span><strong id="outstanding"></strong><small>Still to be paid</small></div>
+          <div class="collected"><span>Money collected</span><strong id="cash-received"></strong><small>Payments received before expenses</small></div>
+          <div><span>Total sales</span><strong id="total-sales"></strong><small>Includes unpaid sales</small></div>
+          <div><span>Business expenses</span><strong id="total-expenses"></strong><small>Money spent on the business</small></div>
         </div>
-        <div class="actions"><a class="button" href="#sales">Record a sale</a><a class="button secondary" href="#repayments">Record a repayment</a><a class="button secondary" href="#expenses">Record an expense</a></div>
+        <div class="actions"><a class="button" href="#sales">Record a sale</a><a class="button secondary" href="#repayments">Customer paid me</a><a class="button secondary" href="#expenses">Record an expense</a></div>
         <h2>Recent activity</h2>
         <ul id="recent" class="records"></ul>
       </section>
@@ -47,27 +47,31 @@
         <h1 id="sales-title" tabindex="-1">Record a sale</h1>
         <form class="panel" id="sale-form">
           <p>Fictional customer <strong>Musa Demo</strong></p>
-          <label for="sale-amount">Sale total (₦)</label><input id="sale-amount" name="amount" inputmode="decimal" required maxlength="12" placeholder="2500.01">
-          <label for="sale-paid">Paid at sale (₦)</label><input id="sale-paid" name="paid" inputmode="decimal" required maxlength="12" value="0.00">
+          <label for="sale-amount">Sale total (₦)</label><input id="sale-amount" name="amount" inputmode="decimal" required maxlength="12" placeholder="2500.01" aria-describedby="sale-error">
+          <label for="sale-paid">Amount paid now (₦)</label><input id="sale-paid" name="paid" inputmode="decimal" required maxlength="12" value="0.00" aria-describedby="sale-help sale-error">
+          <p id="sale-help" class="hint">Enter 0 if the customer pays nothing now.</p>
+          <div class="preview"><label for="sale-debt-preview">Still owed on this sale</label><output id="sale-debt-preview" for="sale-amount sale-paid">—</output></div>
           <button type="submit">Simulate sale</button>
-          <p class="error" role="alert"></p>
+          <p id="sale-error" class="error" role="alert"></p>
         </form>
       </section>
       <section id="repayments" aria-labelledby="repayments-title" hidden>
-        <h1 id="repayments-title" tabindex="-1">Record a repayment</h1>
+        <h1 id="repayments-title" tabindex="-1">Customer paid me</h1>
         <form class="panel" id="repayment-form">
           <p>Musa Demo owes <strong id="repayment-debt"></strong></p>
-          <label for="repayment-amount">Repayment amount (₦)</label><input id="repayment-amount" name="amount" inputmode="decimal" required maxlength="12" placeholder="500.00">
+          <label for="repayment-amount">Debt repayment (₦)</label><input id="repayment-amount" name="amount" inputmode="decimal" required maxlength="12" placeholder="500.00" aria-describedby="repayment-help repayment-error">
+          <p id="repayment-help" class="hint">Record money received for an earlier sale.</p>
+          <div class="preview"><label for="repayment-preview">Balance after repayment</label><output id="repayment-preview" for="repayment-amount">—</output></div>
           <button type="submit">Simulate repayment</button>
-          <p class="error" role="alert"></p>
+          <p id="repayment-error" class="error" role="alert"></p>
         </form>
       </section>
       <section id="expenses" aria-labelledby="expenses-title" hidden>
         <h1 id="expenses-title" tabindex="-1">Record an expense</h1>
         <form class="panel" id="expense-form">
-          <label for="expense-amount">Expense amount (₦)</label><input id="expense-amount" name="amount" inputmode="decimal" required maxlength="12" placeholder="200.00">
+          <label for="expense-amount">Business expense (₦)</label><input id="expense-amount" name="amount" inputmode="decimal" required maxlength="12" placeholder="200.00" aria-describedby="expense-error">
           <button type="submit">Simulate expense</button>
-          <p class="error" role="alert"></p>
+          <p id="expense-error" class="error" role="alert"></p>
         </form>
       </section>
       <section id="receipts" aria-labelledby="receipts-title" hidden>
