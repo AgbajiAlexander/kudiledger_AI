@@ -59,6 +59,8 @@ try {
   await until('document.getElementById("outstanding")?.textContent === "₦1,000.01"');
   assert.deepEqual(await evaluate(`["total-sales", "cash-received", "outstanding", "total-expenses"].map(
     id => document.getElementById(id).textContent)`), ["₦2,500.01", "₦1,500.00", "₦1,000.01", "₦200.00"]);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll(".metrics span")].map(item => item.textContent)`),
+    ["Money customers owe", "Money collected", "Total sales", "Business expenses"]);
   await key("Tab", 9);
   assert.equal(await evaluate("document.activeElement.textContent"), "Skip to content");
   await key("Tab", 9);
@@ -79,7 +81,22 @@ try {
     }
   }
 
+  await cdp("Emulation.setDeviceMetricsOverride", { width: 320, height: 900, deviceScaleFactor: 1, mobile: false });
+  await evaluate('document.documentElement.style.fontSize = "200%"');
+  assert.equal(await evaluate("getComputedStyle(document.documentElement).fontSize"), "32px");
+  for (const section of ["dashboard", "customers", "sales", "repayments", "expenses", "receipts", "history"]) {
+    await navigate(section);
+    assert(await evaluate("document.documentElement.scrollWidth <= innerWidth"), "Text zoom overflow in " + section);
+  }
+  await evaluate('document.documentElement.style.removeProperty("font-size")');
+
   await navigate("sales");
+  assert.equal(await evaluate(`{
+    const total = document.getElementById("sale-amount");
+    total.value = "1.02";
+    total.dispatchEvent(new Event("input"));
+    document.getElementById("sale-debt-preview").value;
+  }`), "₦1.02", "Zero initial payment previews the full debt");
   await evaluate(`{
     const form = document.getElementById("sale-form");
     form.elements.amount.value = "<img src=x>";
@@ -101,9 +118,15 @@ try {
     form.requestSubmit();
   }`);
   assert.equal(await evaluate("document.activeElement.id"), "sale-paid");
+  assert.equal(await evaluate('document.getElementById("sale-amount").value'), "1.02");
   await evaluate(`{
     const form = document.getElementById("sale-form");
     form.elements.paid.value = "0.01";
+    form.elements.paid.dispatchEvent(new Event("input"));
+  }`);
+  assert.equal(await evaluate('document.getElementById("sale-debt-preview").value'), "₦1.01");
+  await evaluate(`{
+    const form = document.getElementById("sale-form");
     const submit = form.querySelector("button");
     submit.click();
     submit.click();
@@ -119,11 +142,19 @@ try {
     form.requestSubmit();
   }`);
   assert.match(await evaluate('document.querySelector("#repayment-form .error").textContent'), /exceed/);
+  assert.equal(await evaluate('document.getElementById("repayment-amount").value'), "1001.03");
+  assert.equal(await evaluate('document.getElementById("repayment-preview").value'), "—");
   await evaluate(`{
     const form = document.getElementById("repayment-form");
     form.elements.amount.value = "0.02";
+    form.elements.amount.dispatchEvent(new Event("input"));
+  }`);
+  assert.equal(await evaluate('document.getElementById("repayment-preview").value'), "₦1,001.00");
+  await evaluate(`{
+    const form = document.getElementById("repayment-form");
     form.requestSubmit();
   }`);
+  assert.match(await evaluate('document.getElementById("status").textContent'), /Musa Demo now owes ₦1,001.00/);
   await navigate("expenses");
   await evaluate(`{
     const form = document.getElementById("expense-form");

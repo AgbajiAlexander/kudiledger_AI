@@ -18,9 +18,13 @@ test("Demo Lite packages only public static assets and disables remote activity"
     assert.equal(config.installCommand, "");
     assert.equal(config.buildCommand, "");
     assert(!config.functions && !config.rewrites);
-    const csp = config.headers[0].headers.find(header => header.key === "Content-Security-Policy");
-    assert.match(csp.value, /connect-src 'none'/);
-    assert.match(csp.value, /form-action 'none'/);
+    assert.deepEqual(config.headers, [{ source: "/(.*)", headers: [
+      { key: "Content-Security-Policy", value: "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" },
+      { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+      { key: "Referrer-Policy", value: "no-referrer" },
+      { key: "X-Content-Type-Options", value: "nosniff" },
+      { key: "X-Robots-Tag", value: "noindex, nofollow" },
+    ] }]);
     const paths = ["index.html", "demo.css", "demo.js"].map(file => join(output, "public", file));
     assert(paths.reduce((size, path) => size + statSync(path).size, 0) < 24_000);
     const html = readFileSync(paths[0], "utf8");

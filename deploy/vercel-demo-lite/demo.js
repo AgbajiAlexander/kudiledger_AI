@@ -75,6 +75,8 @@ function render() {
   byId("total-expenses").textContent = money(expenses);
   byId("customer-debt").textContent = money(debt);
   byId("repayment-debt").textContent = money(debt);
+  updatePreview(byId("sale-form"), "sale", debt);
+  updatePreview(byId("repayment-form"), "repayment", debt);
 
   const latest = [...records].reverse();
   list("recent", latest.slice(0, 3));
@@ -95,6 +97,31 @@ function parseAmount(input) {
   return Number(naira) * 100 + Number(fraction.padEnd(2, "0"));
 }
 
+function readEntry(form, type, debt) {
+  const controls = form.elements;
+  const amount = parseAmount(controls.amount.value);
+  if (!amount) {
+    return { field: controls.amount, message: "Enter a positive amount with up to two decimal places." };
+  }
+  const paid = type === "sale" ? parseAmount(controls.paid.value) : null;
+  if (type === "sale" && (paid === null || paid > amount)) {
+    return { field: controls.paid, message: "Enter an amount from zero up to the sale total." };
+  }
+  if (type === "repayment" && amount > debt) {
+    return { field: controls.amount, message: "Repayment cannot exceed what the customer owes." };
+  }
+  return { amount, paid };
+}
+
+function updatePreview(form, type, debt) {
+  const output = form.querySelector("output");
+  if (!output) return;
+  const entry = readEntry(form, type, debt);
+  const remaining = type === "sale" ? entry.amount - entry.paid : debt - entry.amount;
+  const display = entry.field ? "—" : money(remaining);
+  if (output.value !== display) output.value = display;
+}
+
 function simulate(form, type) {
   const controls = form.elements;
   const error = form.querySelector(".error");
@@ -113,6 +140,7 @@ function simulate(form, type) {
     clearError();
     submit.disabled = false;
     byId("status").textContent = "";
+    updatePreview(form, type, totals().debt);
   }));
   form.addEventListener("reset", () => {
     clearError();
@@ -122,15 +150,9 @@ function simulate(form, type) {
     event.preventDefault();
     if (submit.disabled) return;
     clearError();
-    const amount = parseAmount(controls.amount.value);
-    if (!amount) return reject(controls.amount, "Enter a positive amount with up to two decimal places.");
-    const paid = type === "sale" ? parseAmount(controls.paid.value) : null;
-    if (type === "sale" && (paid === null || paid > amount)) {
-      return reject(controls.paid, "Enter an amount from zero up to the sale total.");
-    }
-    if (type === "repayment" && amount > totals().debt) {
-      return reject(controls.amount, "Repayment cannot exceed the outstanding debt.");
-    }
+    const debt = totals().debt;
+    const { amount, paid, field, message } = readEntry(form, type, debt);
+    if (field) return reject(field, message);
     if (records.length >= 100) return reject(controls.amount, "Reset the demo to add more records.");
     const reference = "DEMO-" + String(records.length + 1).padStart(3, "0");
     records.push({ type, amount, paid, reference, time: new Date().toISOString() });
@@ -139,7 +161,9 @@ function simulate(form, type) {
     render();
     byId("receipt-select").value = reference;
     renderReceipt();
-    byId("status").textContent = types[type] + " simulated. Reference " + reference + ".";
+    byId("status").textContent = type === "repayment"
+      ? "Demo repayment recorded. Musa Demo now owes " + money(debt - amount) + ". Reference " + reference + "."
+      : types[type] + " simulated. Reference " + reference + ".";
     controls.amount.focus();
   });
 }
