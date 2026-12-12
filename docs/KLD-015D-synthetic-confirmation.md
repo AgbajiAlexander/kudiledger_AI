@@ -1,0 +1,13 @@
+# KLD-015D synthetic confirmation bridge
+
+The PRD requires an explicit approval of the exact preview. The signed transport and current review lease authorize draft intake only. A trusted local fixture supplies the owner session and current link epoch from the same database snapshot. The owner, organization, branch, source review, customer, integer-kobo fields, expiry, immutable revision and stable operation ID are bound into the preview digest. Amendments append a revision and invalidate earlier digests. Staff are denied.
+
+The test-only bridge defaults OFF and requires an existing disposable replay fixture. There is no startup migration or route. Its additive fixture tables are initialized transactionally. It uses the existing branch writer and its verified recovery journal on the same BEGIN IMMEDIATE connection as confirmation and current authorization. A crash before commit rolls back confirmation, ledger and journal together. After commit, recovery reads verified evidence using the same operation identity. Missing or conflicting evidence requires reconciliation. Recovery never submits a financial write. Two concurrent confirmations serialize.
+
+The inbox and ledger do not share a transaction. Duplicate review intake is keyed by source review, and acknowledgement never posts money. The ledger remains authoritative. Rollback means discarding the complete disposable fixture, with no selective deletion or restoration of financial history. External identity and backup divergence are outside this fixture's trust boundary. DEC-01 through DEC-09 remain open. No production activation is implied.
+
+## Exercise and limits
+
+Run python -B -m unittest tests.test_synthetic_confirmation_bridge. The fixture demonstrates sale, repayment and expense. Adjustments, reversals, customer creation and live-channel writes are outside this bridge. Expiry or cancellation denies new approval. Recovery uses a read snapshot and verifies the immutable approval and result against the branch writer's recovery journal and authoritative transaction. If any evidence is missing or mismatched, preserve the fixture and inspect the original operation and journal without submitting another write.
+
+The review envelope exposes the original link epoch to trusted local consumers. Intake compares it with the current fixture link. Confirmation rechecks that epoch, the owner session, mapped branch and customer inside the writer transaction. This requires a trusted in-process clock and link authority. No token, provider payload or preview is logged by the bridge. The synthetic database stores structured preview fields and the fixture must be disposed of as a unit.

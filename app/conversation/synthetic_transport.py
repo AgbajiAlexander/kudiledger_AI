@@ -112,6 +112,7 @@ class ReviewEnvelope:
     timestamp: int
     text: str
     correlation_id: str
+    linked_at: int
 
 
 @dataclass(frozen=True)
@@ -399,7 +400,7 @@ class SyntheticInbox:
                 return True
             db.execute("UPDATE reviews SET delivered = 1 WHERE review_id = ?", (claim.review_id,))
             return ReviewEnvelope(channel, data["actor_id"], data["delivery_id"], data["message_id"],
-                                  data["timestamp"], data["text"], claim.review_id)
+                                  data["timestamp"], data["text"], claim.review_id, data["linked_at"])
 
     def state(self, channel, review_id, now):
         scope = self._scope(channel)
