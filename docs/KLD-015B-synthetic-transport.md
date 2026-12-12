@@ -1,5 +1,7 @@
 # KLD-015B synthetic WhatsApp text transport
 
+This document describes the KLD-015B checkpoint. KLD-015C replaces the transient review returned at admission with a [durable claim and acknowledgement contract](KLD-015C-durable-review-handoff.md).
+
 This local library has no FastAPI mount, network listener, provider client, conversation engine or financial writer. Its only durable state is a dedicated disposable SQLite inbox. The approved PRD and decision register remain unchanged.
 
 ## Contract and trust boundary

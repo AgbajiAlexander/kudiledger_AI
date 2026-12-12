@@ -15,7 +15,7 @@ from unittest.mock import Mock
 
 from app.conversation.synthetic_transport import (
     MAX_AGE_SECONDS, MAX_BODY_BYTES, MAX_FUTURE_SECONDS, Channel, LinkedActor,
-    Status, SyntheticInbox, SyntheticTextTransport, decode_whatsapp_fixture,
+    ReviewState, Status, SyntheticInbox, SyntheticTextTransport, decode_whatsapp_fixture,
     hmac_authenticity,
 )
 from app.db.ledger import Ledger
@@ -77,11 +77,14 @@ class TestSyntheticTransport(unittest.TestCase):
         event = payload(text="  Cafe\u0301 paid 50 naira  ")
         result = self.send(event)
         self.assertEqual(result.status, Status.ACCEPTED)
-        self.assertEqual(result.review.text, "Café paid 50 naira")
-        self.assertEqual(result.review.actor_id, ACTOR.actor_id)
-        self.assertEqual(result.review.channel, CHANNEL)
-        self.assertEqual(result.review.timestamp, NOW)
-        self.assertNotEqual(result.review.message_id, result.review.delivery_id)
+        claim = self.transport.claim(now=NOW)
+        review = self.transport.deliver(claim, now=NOW)
+        self.assertEqual(review.correlation_id, result.review_id)
+        self.assertEqual(review.text, "Café paid 50 naira")
+        self.assertEqual(review.actor_id, ACTOR.actor_id)
+        self.assertEqual(review.channel, CHANNEL)
+        self.assertEqual(review.timestamp, NOW)
+        self.assertNotEqual(review.message_id, review.delivery_id)
         self.assertNotIn(SENDER, repr(result))
 
     def test_signature_fails_before_decode_or_actor_lookup(self):
@@ -110,7 +113,7 @@ class TestSyntheticTransport(unittest.TestCase):
             with self.subTest(size=len(raw)):
                 result = self.send(raw)
                 self.assertEqual(result.status, Status.INVALID)
-                self.assertIsNone(result.review)
+                self.assertIsNone(result.review_id)
         self.assertEqual(self.send(delivery="").status, Status.INVALID)
         self.lookup.assert_not_called()
         self.assertEqual(self.row_count(), 0)
@@ -138,7 +141,7 @@ class TestSyntheticTransport(unittest.TestCase):
             with self.subTest(kwargs=kwargs):
                 result = self.send(payload(**kwargs))
                 self.assertEqual(result.status, Status.UNAUTHORIZED)
-                self.assertIsNone(result.review)
+                self.assertIsNone(result.review_id)
         for actors in ((), (ACTOR, ACTOR), (replace(ACTOR, actor_id=""),),
                        (replace(ACTOR, active=False),), (replace(ACTOR, business_active=False),),
                        (replace(ACTOR, consented=False),), (replace(ACTOR, branch_id="branch-b"),),
@@ -148,7 +151,7 @@ class TestSyntheticTransport(unittest.TestCase):
                 self.actors[SENDER] = actors
                 result = self.send(payload(timestamp=str(NOW - 1)))
                 self.assertEqual(result.status, Status.UNAUTHORIZED)
-                self.assertIsNone(result.review)
+                self.assertIsNone(result.review_id)
         self.assertEqual(self.row_count(), 0)
 
     def test_reauthorizes_replays_and_denies_reassigned_identity(self):
@@ -171,10 +174,9 @@ class TestSyntheticTransport(unittest.TestCase):
             self.assertEqual(self.send(raw).status, Status.INVALID)
 
     def test_conflicts_preserve_original_and_log_only_fixed_code(self):
-        self.assertIsNotNone(self.send().review)
+        original = self.send()
         duplicate = self.send(delivery="delivery-2")
-        self.assertEqual(duplicate.status, Status.ACCEPTED)
-        self.assertIsNone(duplicate.review)
+        self.assertEqual(duplicate, original)
         with self.assertLogs("app.conversation.synthetic_transport", level="WARNING") as log:
             cases = ((payload(text="Private amount 55999"), "delivery-3"),
                      (payload(message_id="other"), "delivery-2"),
@@ -182,9 +184,11 @@ class TestSyntheticTransport(unittest.TestCase):
             for raw, delivery in cases:
                 result = self.send(raw, delivery=delivery)
                 self.assertEqual(result.status, Status.CONFLICT)
-                self.assertIsNone(result.review)
+                self.assertIsNone(result.review_id)
         self.assertEqual([r.getMessage() for r in log.records], ["synthetic_transport_delivery_conflict"] * 3)
-        self.assertEqual(self.send().status, Status.ACCEPTED)
+        self.assertEqual(self.send(), original)
+        self.assertEqual(self.transport.review_state(original.review_id, now=NOW), ReviewState.QUARANTINED)
+        self.assertIsNone(self.transport.claim(now=NOW))
         self.assertEqual(self.row_count(), 2)
         self.admit.assert_called_once()
 
@@ -199,12 +203,14 @@ class TestSyntheticTransport(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=count) as pool:
             results = list(pool.map(worker, range(count)))
         self.assertEqual([r.status for r in results], [Status.ACCEPTED] * count)
-        self.assertEqual(sum(r.review is not None for r in results), 1)
+        self.assertEqual(len({r.review_id for r in results}), 1)
+        self.assertIsNotNone(self.transport.claim(now=NOW))
+        self.assertIsNone(self.transport.claim(now=NOW))
         self.assertEqual(self.row_count(), 2)
         self.admit.assert_called_once()
 
     def test_replay_in_fresh_process_and_wrong_inbox_key_rejected(self):
-        self.assertIsNotNone(self.send().review)
+        self.assertIsNotNone(self.send().review_id)
         script = """
 import sys
 from pathlib import Path
@@ -217,7 +223,10 @@ transport = SyntheticTextTransport(channel=CHANNEL, authenticate=hmac_authentici
     admit=lambda *_: False, inbox=SyntheticInbox(Path(sys.argv[1]), INBOX_KEY))
 raw = payload()
 result = transport.receive(raw, sign(raw), "delivery-1", now=NOW)
-assert result.status == Status.ACCEPTED and result.review is None
+assert result.status == Status.ACCEPTED
+claim = transport.claim(now=NOW)
+assert claim.review_id == result.review_id
+assert transport.deliver(claim, now=NOW).text == "Musa Demo paid 100 naira"
 """
         result = subprocess.run([sys.executable, "-B", "-c", script, str(self.path)], check=False,
                                 capture_output=True, text=True, timeout=20)
@@ -236,14 +245,14 @@ assert result.status == Status.ACCEPTED and result.review is None
             with ThreadPoolExecutor(max_workers=2) as pool:
                 results = list(pool.map(worker, ("synthetic first", "synthetic conflicting")))
         self.assertCountEqual([r.status for r in results], [Status.ACCEPTED, Status.CONFLICT])
-        self.assertEqual(sum(r.review is not None for r in results), 1)
+        self.assertEqual(sum(r.review_id is not None for r in results), 1)
         self.assertEqual(self.row_count(), 1)
 
     def test_rate_limit_outbound_error_and_processing_failure(self):
         self.admit.return_value = False
         rejected = self.send()
         self.assertEqual(rejected.status, Status.RATE_LIMITED)
-        self.assertIsNone(rejected.review)
+        self.assertIsNone(rejected.review_id)
         self.assertEqual(self.send(), rejected)
         self.admit.return_value = True
         raw = payload(message_id="message-2")
@@ -252,8 +261,7 @@ assert result.status == Status.ACCEPTED and result.review is None
         with self.assertRaises(OSError):
             outbound(receipt.status)
         replay = self.send(raw, delivery="delivery-2")
-        self.assertEqual(replay.status, receipt.status)
-        self.assertIsNone(replay.review)
+        self.assertEqual(replay, receipt)
         self.lookup.side_effect = OSError("private-looking test canary")
         with self.assertLogs("app.conversation.synthetic_transport", level="WARNING") as log:
             self.assertEqual(self.send().status, Status.FAILED)
@@ -268,12 +276,14 @@ assert result.status == Status.ACCEPTED and result.review is None
         for i, text in enumerate(("confirm immediately", "reverse sale demo-1", "Musa Demo owes 10000")):
             result = self.send(payload(text=text, message_id=f"command-{i}"), delivery=f"delivery-{i}")
             self.assertEqual(result.status, Status.ACCEPTED)
-            self.assertEqual(result.review.text, text)
-            self.assertFalse(hasattr(result.review, "draft_id"))
-            self.assertFalse(hasattr(result.review, "ledger_operation_id"))
+            claim = self.transport.claim(now=NOW)
+            review = self.transport.deliver(claim, now=NOW)
+            self.assertEqual(review.text, text)
+            self.assertFalse(hasattr(review, "draft_id"))
+            self.assertFalse(hasattr(review, "ledger_operation_id"))
+            self.assertTrue(self.transport.acknowledge(claim, now=NOW))
         with self.assertRaisesRegex(ValueError, "dedicated synthetic database"):
             SyntheticInbox(ledger_path, INBOX_KEY)
         self.assertEqual(ledger_path.read_bytes(), before)
-        persisted = self.path.read_bytes()
-        for value in (SENDER, "actor-a", "Musa Demo", "confirm immediately", "delivery-0"):
-            self.assertNotIn(value.encode(), persisted)
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM reviews WHERE payload IS NOT NULL").fetchone()[0], 0)
