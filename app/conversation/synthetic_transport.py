@@ -5,10 +5,11 @@ import hmac
 import json
 import logging
 import re
+import secrets
 import sqlite3
 import unicodedata
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
@@ -18,6 +19,8 @@ MAX_BODY_BYTES = 8192
 MAX_TEXT = 500
 MAX_AGE_SECONDS = 86400
 MAX_FUTURE_SECONDS = 60
+LEASE_SECONDS = 30
+MAX_ATTEMPTS = 3
 _ID = re.compile(r"[A-Za-z0-9_.:-]{1,128}")
 _INBOX_ID = 0x4B4C4454
 log = logging.getLogger(__name__)
@@ -32,6 +35,17 @@ class Status(StrEnum):
     RATE_LIMITED = "rate_limited"
     FAILED = "processing_failed"
     CONFLICT = "delivery_quarantined"
+
+
+class ReviewState(StrEnum):
+    READY = "ready"
+    CLAIMED = "claimed"
+    RETRYABLE = "retryable"
+    ACKNOWLEDGED = "acknowledged"
+    QUARANTINED = "quarantined"
+    UNRESOLVED = "unresolved"
+    REVOKED = "revoked"
+    EXPIRED = "expired"
 
 
 class InvalidEnvelope(ValueError):
@@ -103,7 +117,14 @@ class ReviewEnvelope:
 @dataclass(frozen=True)
 class TransportResult:
     status: Status
-    review: ReviewEnvelope | None = None
+    review_id: str | None = None
+
+
+@dataclass(frozen=True)
+class Claim:
+    review_id: str
+    token: str = field(repr=False)
+    expires_at: int
 
 
 def hmac_authenticity(secret: bytes) -> AuthenticityCheck:
@@ -216,10 +237,46 @@ class SyntheticInbox:
             pin = db.execute("SELECT key_pin FROM inbox_identity").fetchone()
             if pin is None or not hmac.compare_digest(pin[0], self._opaque("inbox-key")):
                 raise ValueError("Synthetic inbox key does not match")
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+            if version == 0:
+                self._migrate(db)
+            elif version != 1:
+                raise ValueError("Unsupported synthetic inbox version")
+
+    @staticmethod
+    def _migrate(db):
+        db.execute("""CREATE TABLE reviews (
+            review_id TEXT PRIMARY KEY,
+            scope_key TEXT,
+            state TEXT NOT NULL,
+            payload TEXT,
+            payload_tag TEXT,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            lease_until INTEGER,
+            token_hash TEXT,
+            delivered INTEGER NOT NULL DEFAULT 0
+        )""")
+        db.execute("CREATE INDEX review_queue ON reviews(scope_key, state)")
+        db.execute("""INSERT INTO reviews(review_id, state)
+                      SELECT DISTINCT message_key, ? FROM deliveries WHERE outcome = ?""",
+                   (ReviewState.UNRESOLVED, Status.ACCEPTED))
+        db.execute("PRAGMA user_version = 1")
 
     def _opaque(self, purpose, *parts):
         data = json.dumps([purpose, *parts], separators=(",", ":")).encode()
         return hmac.digest(self._key, data, "sha256").hex()
+
+    def _scope(self, channel):
+        return self._opaque("review-scope", channel.provider, channel.account_id, channel.receiver_id,
+                            channel.organization_id, channel.branch_id)
+
+    def _receipt(self, db, channel, message_key, outcome):
+        if outcome == Status.ACCEPTED:
+            # An authenticated exact replay can scope a legacy marker, without restoring its text.
+            db.execute("UPDATE reviews SET scope_key = ? WHERE review_id = ? AND scope_key IS NULL",
+                       (self._scope(channel), message_key))
+            return TransportResult(outcome, message_key)
+        return TransportResult(outcome)
 
     def record(self, channel, delivery_id, event, actor, raw, now, admit):
         scope = (channel.provider, channel.account_id, channel.receiver_id)
@@ -235,14 +292,14 @@ class SyntheticInbox:
             ).fetchone()
             if delivery:
                 if delivery[:2] != (message_key, fingerprint):
-                    return self._conflict()
-                return TransportResult(Status(delivery[2]))
+                    return self._conflict(db, channel, delivery[0], message_key)
+                return self._receipt(db, channel, message_key, Status(delivery[2]))
             message = db.execute(
                 "SELECT fingerprint, outcome FROM deliveries WHERE message_key = ? LIMIT 1",
                 (message_key,),
             ).fetchone()
             if message and message[0] != fingerprint:
-                return self._conflict()
+                return self._conflict(db, channel, message_key)
             if message:
                 outcome = Status(message[1])
             elif not now - MAX_AGE_SECONDS <= event.timestamp <= now + MAX_FUTURE_SECONDS:
@@ -251,17 +308,107 @@ class SyntheticInbox:
                 outcome = Status.ACCEPTED if admit(channel, actor, now) else Status.RATE_LIMITED
             db.execute("INSERT INTO deliveries VALUES (?, ?, ?, ?)",
                        (delivery_key, message_key, fingerprint, outcome.value))
-        if message or outcome != Status.ACCEPTED:
-            return TransportResult(outcome)
-        # This review object has no draft, posting, or provider-send capability.
-        review = ReviewEnvelope(channel, actor.actor_id, delivery_id, event.message_id,
-                                event.timestamp, event.text, message_key)
-        return TransportResult(outcome, review)
+            if not message and outcome == Status.ACCEPTED:
+                data = dict(sender_id=event.sender_id, actor_id=actor.actor_id, linked_at=actor.linked_at,
+                            delivery_id=delivery_id, message_id=event.message_id, timestamp=event.timestamp,
+                            text=event.text)
+                scope = self._scope(channel)
+                payload = json.dumps(data)
+                tag = self._opaque("review-payload", scope, message_key, payload)
+                db.execute("""INSERT INTO reviews(review_id, scope_key, state, payload, payload_tag)
+                              VALUES (?, ?, ?, ?, ?)""",
+                           (message_key, scope, ReviewState.READY, payload, tag))
+            return self._receipt(db, channel, message_key, outcome)
 
     @staticmethod
-    def _conflict():
+    def _terminal(db, review_id, state):
+        db.execute("""UPDATE reviews SET state = ?, payload = NULL, payload_tag = NULL, token_hash = NULL,
+                      lease_until = NULL, delivered = 0 WHERE review_id = ?""", (state, review_id))
+
+    def _conflict(self, db, channel, *review_ids):
+        scope = self._scope(channel)
+        for review_id in set(review_ids):
+            row = db.execute("SELECT state FROM reviews WHERE review_id = ? AND scope_key = ?",
+                             (review_id, scope)).fetchone()
+            if row and row[0] in (ReviewState.READY, ReviewState.CLAIMED, ReviewState.RETRYABLE):
+                self._terminal(db, review_id, ReviewState.QUARANTINED)
         log.warning("synthetic_transport_delivery_conflict")
         return TransportResult(Status.CONFLICT)
+
+    def _check_review(self, db, scope, review_id, payload, tag, now, authorize):
+        if (not isinstance(payload, str) or not isinstance(tag, str)
+                or not hmac.compare_digest(tag, self._opaque("review-payload", scope, review_id, payload))):
+            self._terminal(db, review_id, ReviewState.UNRESOLVED)
+            return None
+        data = json.loads(payload)
+        if now > data["timestamp"] + MAX_AGE_SECONDS:
+            self._terminal(db, review_id, ReviewState.EXPIRED)
+            return None
+        actor = authorize(data["sender_id"], data["timestamp"])
+        if actor is None or (actor.actor_id, actor.linked_at) != (data["actor_id"], data["linked_at"]):
+            self._terminal(db, review_id, ReviewState.REVOKED)
+            return None
+        return data
+
+    def _recover_leases(self, db, scope, now):
+        db.execute("""UPDATE reviews SET state = ?, token_hash = NULL, lease_until = NULL, delivered = 0
+                      WHERE scope_key = ? AND state = ? AND lease_until <= ? AND attempts < ?""",
+                   (ReviewState.RETRYABLE, scope, ReviewState.CLAIMED, now, MAX_ATTEMPTS))
+        db.execute("""UPDATE reviews SET state = ?, payload = NULL, payload_tag = NULL, token_hash = NULL,
+                      lease_until = NULL, delivered = 0
+                      WHERE scope_key = ? AND state = ? AND lease_until <= ? AND attempts >= ?""",
+                   (ReviewState.UNRESOLVED, scope, ReviewState.CLAIMED, now, MAX_ATTEMPTS))
+
+    def claim(self, channel, now, authorize):
+        scope = self._scope(channel)
+        with closing(sqlite3.connect(self._path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self._recover_leases(db, scope, now)
+            while row := db.execute("""SELECT review_id, payload, payload_tag FROM reviews
+                                      WHERE scope_key = ? AND state IN (?, ?) ORDER BY rowid LIMIT 1""",
+                                   (scope, ReviewState.READY, ReviewState.RETRYABLE)).fetchone():
+                review_id, payload, tag = row
+                if self._check_review(db, scope, review_id, payload, tag, now, authorize) is None:
+                    continue
+                token = secrets.token_hex(32)
+                expires = now + LEASE_SECONDS
+                db.execute("""UPDATE reviews SET state = ?, token_hash = ?, lease_until = ?,
+                              attempts = attempts + 1 WHERE review_id = ?""",
+                           (ReviewState.CLAIMED, self._opaque("lease", review_id, token), expires, review_id))
+                return Claim(review_id, token, expires)
+        return None
+
+    def use_claim(self, channel, claim, now, authorize, *, acknowledge):
+        with closing(sqlite3.connect(self._path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            scope = self._scope(channel)
+            row = db.execute("""SELECT payload, token_hash, lease_until, delivered, payload_tag FROM reviews
+                                WHERE review_id = ? AND scope_key = ? AND state = ?""",
+                             (claim.review_id, scope, ReviewState.CLAIMED)).fetchone()
+            if not row or now >= row[2] or not hmac.compare_digest(
+                row[1], self._opaque("lease", claim.review_id, claim.token)
+            ):
+                return None
+            data = self._check_review(db, scope, claim.review_id, row[0], row[4], now, authorize)
+            if data is None:
+                return None
+            if acknowledge:
+                if not row[3]:
+                    return None
+                self._terminal(db, claim.review_id, ReviewState.ACKNOWLEDGED)
+                return True
+            db.execute("UPDATE reviews SET delivered = 1 WHERE review_id = ?", (claim.review_id,))
+            return ReviewEnvelope(channel, data["actor_id"], data["delivery_id"], data["message_id"],
+                                  data["timestamp"], data["text"], claim.review_id)
+
+    def state(self, channel, review_id, now):
+        scope = self._scope(channel)
+        with closing(sqlite3.connect(self._path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self._recover_leases(db, scope, now)
+            row = db.execute("SELECT state FROM reviews WHERE review_id = ? AND scope_key = ?",
+                             (review_id, scope)).fetchone()
+            return ReviewState(row[0]) if row else None
 
 
 class SyntheticTextTransport:
@@ -274,6 +421,38 @@ class SyntheticTextTransport:
         self._admit = admit
         self._inbox = inbox
 
+    def _authorized_actor(self, sender_id, timestamp, now):
+        candidates = self._lookup(self._channel, sender_id)
+        if len(candidates) != 1:
+            return None
+        actor = candidates[0]
+        if (not _identifier(actor.actor_id) or not actor.active or not actor.business_active
+                or not actor.consented or not actor.linked_at <= now < actor.expires_at
+                or timestamp <= actor.linked_at
+                or (actor.organization_id, actor.branch_id) !=
+                (self._channel.organization_id, self._channel.branch_id)):
+            return None
+        return actor
+
+    def claim(self, *, now: int) -> Claim | None:
+        return self._inbox.claim(self._channel, now,
+                                 lambda sender, timestamp: self._authorized_actor(sender, timestamp, now))
+
+    def deliver(self, claim: Claim, *, now: int) -> ReviewEnvelope | None:
+        return self._inbox.use_claim(self._channel, claim, now,
+                                     lambda sender, timestamp: self._authorized_actor(sender, timestamp, now),
+                                     acknowledge=False)
+
+    def acknowledge(self, claim: Claim, *, now: int) -> bool:
+        return self._inbox.use_claim(
+            self._channel, claim, now,
+            lambda sender, timestamp: self._authorized_actor(sender, timestamp, now),
+            acknowledge=True,
+        ) is True
+
+    def review_state(self, review_id: str, *, now: int) -> ReviewState | None:
+        return self._inbox.state(self._channel, review_id, now)
+
     def receive(self, raw: bytes, signature: str | None, delivery_id: str, *, now: int) -> TransportResult:
         if not isinstance(raw, bytes) or not 1 <= len(raw) <= MAX_BODY_BYTES or not _identifier(delivery_id):
             return TransportResult(Status.INVALID)
@@ -284,15 +463,8 @@ class SyntheticTextTransport:
         except InvalidEnvelope as error:
             return TransportResult(error.status)
         try:
-            candidates = self._lookup(self._channel, event.sender_id)
-            if len(candidates) != 1:
-                return TransportResult(Status.UNAUTHORIZED)
-            actor = candidates[0]
-            if (not _identifier(actor.actor_id) or not actor.active or not actor.business_active
-                    or not actor.consented or not actor.linked_at <= now < actor.expires_at
-                    or event.timestamp <= actor.linked_at
-                    or (actor.organization_id, actor.branch_id) !=
-                    (self._channel.organization_id, self._channel.branch_id)):
+            actor = self._authorized_actor(event.sender_id, event.timestamp, now)
+            if actor is None:
                 return TransportResult(Status.UNAUTHORIZED)
             return self._inbox.record(self._channel, delivery_id, event, actor, raw, now, self._admit)
         except (OSError, sqlite3.Error):
